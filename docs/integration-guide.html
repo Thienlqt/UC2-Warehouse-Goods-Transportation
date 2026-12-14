@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Run and verify UC2 · UC2</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#173440;background:#faf9f5;font:17px/1.55 system-ui,sans-serif}
+main{max-width:960px;padding:24px clamp(16px,4vw,44px) 60px;margin:auto}
+nav,.row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px}
+nav{font-size:14px;font-weight:600;border-bottom:1px solid #b7c9c9;padding-bottom:16px}
+a{color:#096960;text-underline-offset:3px}
+h1,h2{line-height:1.1;letter-spacing:-.035em}
+h1{font:normal clamp(36px,6vw,62px)/1.05 Georgia,serif;margin:40px 0 14px}
+h2{font-size:26px;margin:38px 0 12px}
+p{max-width:76ch;margin:10px 0 16px}
+li{margin-bottom:9px}
+code,pre{font: .9em/1.55 monospace;overflow-wrap:anywhere}
+pre{color:#effaf5;background:#163540;padding:16px;white-space:pre-wrap}
+.flow{display:flex;gap:9px;align-items:center;margin:18px 0}
+.flow div{background:#d6eee7;padding:16px 10px;text-align:center;flex:1;min-width:0;font-weight:600;border-radius:4px}
+.flow span{display:block;font-size:14px;font-weight:400}
+.flow b{color:#067466;font-size:22px}
+.flow .amber{background:#fae4c5}
+figure{margin:20px 0;padding:20px;background:white;border:1px solid #d0dcd8}
+figcaption,small{display:block;color:#475f69;font-size:15px;margin-top:12px}
+.bar{display:grid;grid-template-columns:26% 1fr 4em;gap:10px;align-items:center;margin:10px 0;font-size:15px;font-variant-numeric:tabular-nums}
+.bar i{background:#eef2ef;display:block}
+.bar i:before{content:"";display:block;width:var(--size);background:#117567;height:16px}
+.bar strong{text-align:right}
+table{border-collapse:collapse;width:100%;font-size:16px}
+td,th{text-align:left;vertical-align:top;padding:10px 8px;border-bottom:1px solid #d0dcd8;overflow-wrap:anywhere}
+th{color:#075f57}
+summary{cursor:pointer;color:#096960;font-weight:600}
+details{margin-top:16px}
+svg{display:block;width:100%;height:auto}
+input{width:100%;accent-color:#117567}
+@media(max-width:650px){.flow{flex-direction:column;gap:2px}.flow div{width:100%}.flow b{transform:rotate(90deg)}figure{padding:10px}.bar{grid-template-columns:34% 1fr 3.6em}td,th{padding:8px 4px;font-size:14px}}
+@media print{body{font-size:12pt}figure,.flow,pre,tr{break-inside:avoid}h2{break-after:avoid}*{print-color-adjust:exact}}
+</style>
+<main>
+<nav>UC2 / Warehouse Goods Transportation <a href="project-overview.html">How the robot works →</a></nav>
+<h1>Run and verify UC2</h1>
+<p><strong>14 December 2026 · Local branch <code>integration/warehouse-delivery</code></strong></p>
+<p>The checkout matched GitHub’s main branch at <code>cf1b041</code>. This branch adds the team’s planner, localization and delivery changes plus the local station tool. A complete warehouse demonstration still needs verified stopping positions and live Unity runs.</p>
+<h2>What is working?</h2>
+<div class="flow"><div>Build<span>Catkin passed</span></div><b>→</b><div>Component tests<span>Python and Unity passed</span></div><b>→</b><div>ROS integration<span>Local checks passed</span></div><b>→</b><div class="amber">Warehouse trial<span>Pending</span></div></div>
+<table><tr><th>Test</th><th>What it established</th></tr>
+<tr><td>Python · 118/118</td><td>Includes routing a named delivery, rejecting stale poses, canceling during loading, tracking and planner logic.</td></tr>
+<tr><td>Unity · 24/24</td><td>WarehouseMoverTests passed with graphics enabled in Unity 2021.3.45f2. The camera requires graphics readback.</td></tr>
+<tr><td>ROS actions</td><td>Fixture servers verified station order, cancellation, timeout and CSV logging, plus two queued delivery requests in order.</td></tr>
+<tr><td>Localization</td><td>AMCL published a pose from a synthetic scan on a temporary map. Warehouse accuracy remains unmeasured.</td></tr>
+<tr><td>Real move_base</td><td>The costmap test checked marking, clearing, starting at three headings, blocking, stale scans and assisted steering. The robot stopped with 0.33 m of body clearance at the test wall.</td></tr></table>
+<h2>Fresh planner trials</h2>
+<figure><strong>Time to goal in simulated seconds</strong>
+<div class="bar"><span>Box in path</span><i style="--size:64.5%"></i><strong>38.7 s</strong></div>
+<small>Reached the goal · 0.50 m minimum clearance</small>
+<div class="bar"><span>Crossing box</span><i style="--size:72.0%"></i><strong>43.2 s</strong></div>
+<small>Reached the goal · 1.34 m minimum clearance</small>
+<div class="bar"><span>Tight aisle</span><i style="--size:87.3%"></i><strong>52.4 s</strong></div>
+<small>Reached the goal · 0.19 m minimum clearance</small>
+<figcaption>One ROS simulation per layout using <code>test/scenarios.py</code>. Clearance measures the closest distance from the robot body to the obstacle. These layouts use a simulated laser and motor model.</figcaption></figure>
+<h2>Start the integrated project</h2>
+<p>Use a Windows-drive copy of this branch for Unity. The Windows editor rejected the case-sensitive WSL path. The tested project copy on this machine is <code>D:\UC2-test-pWXQGm</code>. It contains a snapshot of the Unity files. Keep editing the Git checkout and refresh the Windows copy after Unity changes.</p>
+<ol><li>Open the copy in Unity 2021.3.45f2 and select <strong>Assets → Scenes → SimpleWarehouseScene</strong>. Set the ROS connection to ROS1 at <code>127.0.0.1:10000</code>.</li>
+<li>From the repository root in WSL run <code>bash scripts/run_ros.sh</code>. Press Play once, wait for the RViz map and laser, then choose a short <strong>2D Nav Goal</strong>. Restart ROS between Play sessions.</li>
+<li>In a second WSL terminal run <code>source ~/uc2_ws/devel/setup.bash</code>. Keep this terminal for the commands below.</li></ol>
+<details><summary>Use a saved map and AMCL</summary>
+<p>Install the missing AMCL dependency once with <code>sudo apt-get install ros-noetic-amcl ros-noetic-map-server</code>. This session used a temporary extracted package because sudo requested a password.</p>
+<p>Explore the warehouse with live SLAM. When the layout is mapped, save it under a fresh name in the second terminal.</p>
+<pre>mkdir -p ~/.ros/uc2
+rosrun map_server map_saver -f "$HOME/.ros/uc2/warehouse"</pre>
+<p>Stop Play and ROS. From the repository root restart with the map, press Play, then set the robot’s actual starting position and heading with RViz’s <strong>2D Pose Estimate</strong>.</p>
+<pre>bash scripts/run_ros.sh map_file:="$HOME/.ros/uc2/warehouse.yaml"</pre>
+<p>Check the scan against wall outlines. For the accuracy report, align the Unity and map coordinate frames, compare simultaneous positions at the agreed stops, and record the distance error in metres before and after tuning.</p></details>
+<h2>Measure the station routes</h2>
+<p>The original local station file had Storage and A recorded. B and C were empty. A ROS restart invalidates those recordings. Keep the original file by recording the new run under a separate name. Use a fresh name each session.</p>
+<pre>stops="$HOME/.ros/uc2/trial-01.yaml"
+rosrun unity_slam_example station_nav --file "$stops" record storage</pre>
+<p>Run that command while stopped at Storage. Use RViz to reach A, B and C in turn. At each stop repeat the record command with the matching name in place of <code>storage</code>. Drag the goal arrow to set the final heading. Confirm all four entries, return to Storage and run the route three times.</p>
+<div class="flow"><div>Storage</div><b>→</b><div>A → Storage</div><b>→</b><div>B → Storage</div><b>→</b><div>C → Storage</div></div>
+<pre>rosrun unity_slam_example station_nav --file "$stops" list
+rosrun unity_slam_example station_nav --file "$stops" go storage
+log="$HOME/.ros/uc2/trial-01.csv"
+rosrun unity_slam_example station_nav --file "$stops" --log "$log" go station_a storage station_b storage station_c storage
+rosrun unity_slam_example station_nav --log "$log" summary</pre>
+<p>Repeat only the six-leg command for each trial. The summary counts successful arrivals over attempted goals and averages successful travel times. A failed leg ends the route. Verify that the robot actually stopped at the intended place.</p>
+<h2>Run a complete order</h2>
+<p>Point the delivery controller at the same file. Watch <code>rostopic echo /delivery/status</code> in another sourced terminal. Send the following request once with the planner idle.</p>
+<pre>rosparam set /delivery_controller/station_file "$stops"
+rostopic pub -1 /delivery/request std_msgs/String '{"data":"{\"id\":\"order-01\",\"destination\":\"station_a\"}"}'</pre>
+<p>Expect pickup at Storage, two seconds loading, travel to A, two seconds unloading and return to Storage. The controller then reports <code>completed</code>. Use a fresh ID for each order. The Unity <strong>Delivery requests</strong> button also accepts explicit coordinates. Manual goals can interrupt an active order.</p>
+<h2>Finish the shared evaluation</h2>
+<table><tr><th>Unity case</th><th>What to record</th></tr>
+<tr><td>Clear route</td><td>Check pickup, intended station, unloading and return. Record order ID, station, arrival error, travel time and final status.</td></tr>
+<tr><td>Obstacle ahead</td><td>Press M to create crossing traffic. Record the detour or wait, any contact or near miss, and whether the order finished.</td></tr>
+<tr><td>Blocked route</td><td>Block all paths in a test layout. Check that the robot stops and reports failure without falsely completing the delivery.</td></tr></table>
+<p>Combine the navigation CSV, delivery outcomes, localization errors and contact observations in the team report. Repeat the cases after tuning. The final demo should show the full order and return journey.</p>
+<h2>Recovery points</h2>
+<p>Local commits in order. The first checkpoint contains the station work that was uncommitted when integration began.</p>
+<table><tr><th>Commit</th><th>Change</th></tr>
+<tr><td><code>4ee5df8</code></td><td>Preserved station code and tests</td></tr>
+<tr><td><code>3778dcd</code></td><td>Merged busy-warehouse planner</td></tr>
+<tr><td><code>6d9935a</code></td><td>Merged AMCL settings</td></tr>
+<tr><td><code>9c57dcb</code></td><td>Merged delivery queue and Unity controls</td></tr>
+<tr><td><code>6821678</code></td><td>Added saved-map launch mode</td></tr>
+<tr><td><code>3cb6726</code></td><td>Added cancellable loading and unloading</td></tr>
+<tr><td><code>f6e8a23</code></td><td>Linked named stops to delivery requests</td></tr>
+<tr><td><code>50c4d43</code></td><td>Added project overview</td></tr></table>
+<p>To inspect the preserved starting point alongside your current branch, run <code>git worktree add --detach ../uc2-before-integration 4ee5df8</code>. To undo just the named delivery feature, use <code>git revert f6e8a23</code>. Merge commits require <code>git revert -m 1 HASH</code>. Undo dependent changes newest first.</p>
+<p><a href="../plan.md">Team plan</a> · <a href="station_navigation.md">Station commands</a> · <a href="delivery_requests.md">Delivery interface</a> · <a href="project-overview.html">Project overview</a></p>
+</main>
+</html>

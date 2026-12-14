@@ -1,5 +1,7 @@
 # UC2: Warehouse Goods Transportation
 
+Open [the illustrated overview](docs/project-overview.html) or [the integration and testing guide](docs/integration-guide.html) locally in a browser.
+
 ![Assisted driving in the Unity warehouse: the robot camera view with YOLO boxes, labels and scores while ROS steers around obstacles](docs/media/obstacle_avoidance_demo.gif)
 
 A TurtleBot3 Waffle drives through a simulated warehouse in **Unity** while **ROS 1 Noetic**
