@@ -45,6 +45,7 @@ public class DeliveryRequestPanel : MonoBehaviour
     string m_CancelId = "";
     string m_Status = "Enter map coordinates, then queue a delivery.";
     string m_Queue = "";
+    bool m_Expanded;
     Vector2 m_DetailsScroll;
     ROSConnection m_Ros;
 
@@ -115,8 +116,13 @@ public class DeliveryRequestPanel : MonoBehaviour
 
     void OnGUI()
     {
+        if (GUI.Button(new Rect(12, 50, 170, 30), m_Expanded ? "Hide deliveries" : "Delivery requests"))
+            m_Expanded = !m_Expanded;
+        if (!m_Expanded)
+            return;
+
         var wrap = new GUIStyle(GUI.skin.label) { wordWrap = true };
-        GUILayout.BeginArea(new Rect(Screen.width - 330, 12, 318, 430),
+        GUILayout.BeginArea(new Rect(12, 84, 318, 430),
                             "Delivery requests (map frame)", GUI.skin.window);
         GUILayout.Label("Pickup x / y / yaw (radians)");
         GUILayout.BeginHorizontal();

@@ -5,6 +5,7 @@
   <arg name="params_file" default="$(find unity_slam_example)/config/move_base.yaml"
        doc="move_base parameters for the Unity robot"/>
   <arg name="map_file" default="" doc="Absolute path to saved map YAML. Empty starts live SLAM."/>
+  <arg name="transfer_seconds" default="2.0"/>
   <arg name="rviz" default="true"/>
   <arg name="perception" default="true"
        doc="Camera + lidar obstacle detection (boxes, labels, confidence)"/>
@@ -51,6 +52,7 @@
   <!-- FIFO delivery requests use move_base's action result before advancing to the next stop. -->
   <node pkg="unity_slam_example" type="delivery_controller" name="delivery_controller"
         output="screen">
+    <param name="transfer_seconds" value="$(arg transfer_seconds)"/>
     <param name="max_pending" value="50"/>
     <param name="goal_timeout" value="300.0"/>
   </node>

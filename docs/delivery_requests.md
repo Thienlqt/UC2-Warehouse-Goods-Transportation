@@ -6,10 +6,11 @@ goal at a time to the `move_base` action server and waits for its result before 
 Requests are handled in arrival order. If any leg fails, is canceled, or times out, the
 remaining legs are skipped and the next queued request can run.
 
+Loading and unloading each take two seconds of simulation time at the stop. Set `transfer_seconds:=0` to advance immediately. These states simulate cargo handling through a timed stop.
+
 ## Use from Unity
 
-Open `SimpleWarehouseScene` and press Play after the ROS side is running. The **Delivery
-requests (map frame)** panel appears at the upper right. Enter the pickup, dropoff and home
+Open `SimpleWarehouseScene` and press Play after the ROS side is running. Click **Delivery requests** at the upper left. Enter the pickup, dropoff and home
 `x`, `y` coordinates in metres and `yaw` in radians. Choose reachable points on the mapped
 free floor in RViz; the initial `(0, 0)` fields are placeholders, not verified warehouse
 coordinates. Press **Queue delivery** more than once to see the FIFO queue. The panel displays the latest status
@@ -37,7 +38,7 @@ rostopic echo /delivery/queue
 ```
 
 `/delivery/status` reports `queued`, `navigating` (with throttled robot-position feedback),
-`pickup_complete`, `dropoff_complete`, `completed`, `failed`, `canceling`, `canceled`,
+`loading`, `pickup_complete`, `unloading`, `dropoff_complete`, `completed`, `failed`, `canceling`, `canceled`,
 `rejected`, or `not_found` with the request ID and leg. `/delivery/queue` is a latched JSON
 snapshot of the active delivery and pending IDs.
 

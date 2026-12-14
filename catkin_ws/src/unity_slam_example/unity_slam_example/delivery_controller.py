@@ -20,6 +20,9 @@ class DeliveryController:
         self.goal_timeout = float(rospy.get_param("~goal_timeout", 300.0))
         if not math.isfinite(self.goal_timeout) or self.goal_timeout <= 0:
             raise ValueError("goal_timeout must be a positive finite number")
+        self.transfer_seconds = float(rospy.get_param("~transfer_seconds", 2.0))
+        if not math.isfinite(self.transfer_seconds) or self.transfer_seconds < 0:
+            raise ValueError("transfer_seconds must be finite and nonnegative")
         self.lock = threading.RLock()
         self.wake = threading.Event()
         self.cancel_active = threading.Event()
@@ -133,6 +136,21 @@ class DeliveryController:
         self.client.cancel_goal()
         return "canceled", "ROS is shutting down"
 
+    def transfer(self, request_id, stage):
+        """Model a loading or unloading stop in simulation time."""
+        state = "loading" if stage == "pickup" else "unloading"
+        self.publish_status(request_id, state, stage)
+        start = rospy.Time.now()
+        while not rospy.is_shutdown():
+            elapsed = (rospy.Time.now() - start).to_sec()
+            if elapsed < 0:
+                return "failed", "simulation clock reset during transfer"
+            if elapsed >= self.transfer_seconds:
+                return "succeeded", state + " complete"
+            if self.cancel_active.wait(0.05):
+                return "canceled", "canceled during " + state
+        return "canceled", "ROS is shutting down"
+
     def run(self):
         while not rospy.is_shutdown():
             with self.lock:
@@ -169,6 +187,8 @@ class DeliveryController:
             request, stage, pose = leg
             self.publish_queue()
             outcome, detail = self.run_leg(request.request_id, stage, pose)
+            if outcome == "succeeded" and stage in ("pickup", "dropoff"):
+                outcome, detail = self.transfer(request.request_id, stage)
             with self.lock:
                 if self.cancel_active.is_set():
                     outcome, detail = "canceled", "canceled by request"

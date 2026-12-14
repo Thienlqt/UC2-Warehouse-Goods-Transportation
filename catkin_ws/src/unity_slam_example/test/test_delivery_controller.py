@@ -49,6 +49,7 @@ def controller(monkeypatch, outcomes):
     node = DeliveryController.__new__(DeliveryController)
     node.queue = DeliveryQueue()
     node.goal_timeout = 1.0
+    node.transfer_seconds = 0
     node.lock = threading.RLock()
     node.wake = threading.Event()
     node.cancel_active = threading.Event()
@@ -74,6 +75,9 @@ def test_successful_requests_dispatch_all_goals_in_fifo_order(monkeypatch):
     assert all(goal.target_pose.header.frame_id == "map" for goal in node.client.goals)
     assert [(identifier, state) for identifier, state, _, _ in node.statuses
             if state == "completed"] == [("first", "completed"), ("second", "completed")]
+    assert [state for identifier, state, _, _ in node.statuses if identifier == "first"] == [
+        "navigating", "loading", "pickup_complete", "navigating", "unloading",
+        "dropoff_complete", "navigating", "completed"]
     assert node.snapshots[-1] == {"active": None, "pending": []}
 
 
@@ -121,3 +125,13 @@ def test_unresponsive_goal_times_out_and_is_canceled(monkeypatch):
     assert outcome == "failed"
     assert "timed out" in detail
     assert node.client.cancel_calls == 1
+
+
+def test_cancel_while_loading_stops_before_dropoff(monkeypatch):
+    node = controller(monkeypatch, [GoalStatus.SUCCEEDED])
+    node.transfer_seconds = 2
+    node.queue.enqueue(request("first", 1))
+    monkeypatch.setattr(node.cancel_active, "wait", lambda timeout: True)
+    node.run()
+    assert len(node.client.goals) == 1
+    assert node.statuses[-1][:3] == ("first", "canceled", "pickup")
