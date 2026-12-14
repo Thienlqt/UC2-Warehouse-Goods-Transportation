@@ -38,14 +38,89 @@ input{width:100%;accent-color:#117567}
 #return-path{flex-direction:row-reverse}
 @media(max-width:650px){#return-path{flex-direction:column}.flow .back{transform:rotate(-90deg)}.flow{flex-direction:column;gap:2px}.flow div{width:100%}.flow b{transform:rotate(90deg)}figure{padding:10px}.bar{grid-template-columns:34% 1fr 3.6em}td,th{padding:8px 4px;font-size:14px}}
 @media print{body{font-size:12pt}figure,.flow,pre,tr{break-inside:avoid}h2{break-after:avoid}*{print-color-adjust:exact}}
+h3{margin:1.6em 0 .5em;font-size:1.15rem}
+h2,h3{scroll-margin-top:1rem}
+.contents{display:flex;flex-wrap:wrap;gap:.55rem 1.25rem;padding:1rem 0;border-block:1px solid #b7c9c9;font-size:.95rem}
+aside{border-left:4px solid #c37b28;background:#f9efdd;padding:12px 16px;margin:18px 0}
+td,th,.flow div,main{overflow-wrap:anywhere}
+figure p:last-child{margin-bottom:0}
+.columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:1.3rem}
+.columns h3{margin-top:0}
+output{font-weight:bold;color:#096960;font-variant-numeric:tabular-nums}
+@media print{.contents{display:none}h2,h3{break-after:avoid}table{font-size:13px}}
 </style>
 <main>
 <nav>UC2 / Warehouse Goods Transportation <a href="integration-guide.html">Run and verify the project →</a></nav>
 <h1>How the warehouse robot works</h1>
 <p>A TurtleBot3 Waffle collects a simulated load at Storage, visits a station and returns. Unity supplies the warehouse and physics. ROS 1 Noetic decides how the robot moves. RViz shows what ROS sees and where it plans to go.</p>
-<h2>Follow a delivery to Station A</h2>
+<div class="contents" aria-label="Contents">
+<a href="#system">System map</a><a href="#order">Order lifecycle</a><a href="#pose">Coordinates and time</a><a href="#sensing">Sensing</a><a href="#planning">Planning</a><a href="#wheels">Wheel commands</a><a href="#results">Results</a><a href="#code">Source tour</a></div>
+<h2 id="system">Three decisions behind one delivery</h2>
+<p>Imagine a request for Station A while the robot is parked near Station C. The first movement may take it farther from A. The delivery controller sends it to Storage first. Once the robot loads, the controller asks for A. If a cart crosses the aisle, the robot may turn or stop even though the requested destination stays the same.</p>
+<table><tr><th>Decision</th><th>Owner</th><th>What changes it?</th></tr>
+<tr><td>Which stop comes next?</td><td>Delivery controller</td><td>Queue order, the previous goal’s result, a transfer timer or cancellation.</td></tr>
+<tr><td>Which route reaches this stop?</td><td>Navfn inside <code>move_base</code></td><td>A new goal, the estimated robot position or a change to the global costmap.</td></tr>
+<tr><td>What should the wheels do now?</td><td>DWA, reverse limiter, velocity guard and Unity</td><td>Nearby free space, predicted motion, current speed and command freshness.</td></tr></table>
+<h3>Reading a ROS diagram</h3>
+<p>A <strong>node</strong> is a running program. A <strong>topic</strong> is a named stream of messages. The laser publishes a new scan even when nobody has requested a delivery. An <strong>action</strong> represents a job that can take time. A client sends a goal, receives progress and waits for a result. It can request cancellation while the job is running.</p>
+<p>Here the action server is <code>/move_base</code>. RViz, the station tool and the delivery controller can all ask it to move the same robot. Only the delivery controller knows how a trip fits into an order. A goal from RViz can replace the current action and interrupt that order.</p>
+<figure>
+<strong>What crosses the boundary between Unity and ROS?</strong>
+<table><tr><th>Direction</th><th>Message stream</th><th>Consumer and purpose</th></tr>
+<tr><td>Unity → ROS</td><td><code>/clock</code> and <code>/tf</code></td><td>Time and coordinate transforms let nodes compare sensor readings taken at different poses.</td></tr>
+<tr><td>Unity → ROS</td><td><code>/scan</code></td><td>Laser ranges feed both costmaps, tracking, assisted driving and the command guard.</td></tr>
+<tr><td>Unity → ROS</td><td><code>/camera/image_raw/compressed</code> and <code>/camera/camera_info</code></td><td>JPEG pixels feed the detector. Camera calibration helps match detections to laser tracks.</td></tr>
+<tr><td>Unity → ROS</td><td><code>/delivery/request</code> and <code>/delivery/cancel</code></td><td>The panel submits or cancels orders. A ROS terminal can publish the same messages.</td></tr>
+<tr><td>ROS → Unity</td><td><code>/delivery/status</code> and <code>/delivery/queue</code></td><td>The panel shows the latest event and current order list.</td></tr>
+<tr><td>ROS → Unity</td><td><code>/detections_2d</code></td><td>The overlay draws labeled boxes on the robot camera view.</td></tr>
+<tr><td>ROS → Unity</td><td><code>/cmd_vel</code></td><td>The robot controller converts forward speed and yaw rate to wheel targets.</td></tr></table>
+<figcaption>The Unity ROS–TCP Connector talks to the ROS endpoint on port 10000. Mapping, planning and tracking exchange messages within ROS. RViz is a client of that same graph.</figcaption>
+</figure>
+<h2 id="order">Follow a delivery to Station A</h2>
 <div class="flow"><div>Request<span>Join the queue</span></div><b>→</b><div>Storage<span>Load · 2 s</span></div><b>→</b><div>Station A<span>Unload · 2 s</span></div><b>→</b><div>Storage<span>Complete order</span></div></div>
 <p>The delivery controller processes orders in arrival order. It waits for each navigation goal to succeed before continuing. A failed, canceled or timed-out leg ends that order and skips its remaining legs. Cargo handling uses timed stops in simulation.</p>
+<h3>How the name becomes a destination</h3>
+<p>A named request arrives as JSON inside a <code>std_msgs/String</code>. This is the inner payload for an example order.</p>
+<pre>{"id":"order-01","destination":"station_a"}</pre>
+<ol>
+<li><code>on_request</code> decodes the message. <code>resolve_request</code> accepts Station A, B or C as the destination. It reads the configured station YAML and compares its session ID with the ROS master’s <code>/run_id</code>.</li>
+<li>The controller looks up two recorded poses. It uses Storage for both pickup and home. It copies the destination pose into the drop-off field. Editing the YAML later affects subsequent requests. A queued order already contains its coordinates.</li>
+<li>The Unity panel provides an alternative input with explicit <code>pickup</code>, <code>dropoff</code> and <code>home</code> poses. This path accepts arbitrary finite coordinates. The operator is responsible for choosing reachable points in the current map. The default zeroes are placeholders.</li>
+<li>The queue checks for a duplicate active or pending ID and space among the 50 pending slots. It holds one active order in addition to the waiting orders. The queue lives in memory, so restarting the controller loses it. Once an ID leaves the queue it can be accepted again.</li>
+<li>After simulation time starts and the action server is available, the controller takes the oldest waiting order. It sends one <code>MoveBaseGoal</code> at a time. For a planar heading θ the orientation quaternion uses <code>z = sin(θ/2)</code> and <code>w = cos(θ/2)</code>. A 90° turn gives about 0.707 for both values.</li>
+</ol>
+<figure>
+<strong>What order-01 looks like on the status stream</strong>
+<table><tr><th>Observed state</th><th>What must happen next?</th></tr>
+<tr><td><code>queued</code></td><td>Earlier orders finish or are canceled. The controller obtains access to the action server.</td></tr>
+<tr><td><code>navigating</code> · pickup</td><td>Arrival at Storage starts <code>loading</code>. After two simulation seconds the controller emits <code>pickup_complete</code>.</td></tr>
+<tr><td><code>navigating</code> · dropoff</td><td>Arrival at A starts <code>unloading</code>. After two simulation seconds it emits <code>dropoff_complete</code>.</td></tr>
+<tr><td><code>navigating</code> · home</td><td>Arrival back at Storage produces <code>completed</code>. The next order becomes eligible.</td></tr>
+<tr><td>Any unsuccessful leg</td><td>An abort, external preemption or timeout produces <code>failed</code>. A cancellation through the controller produces <code>canceled</code>. The remaining legs are skipped.</td></tr></table>
+<figcaption>Example sequence reconstructed from the controller. A position update can repeat the navigating state. The queue snapshot reports pickup, dropoff or home while the status stream gives finer detail.</figcaption>
+</figure>
+<aside><strong>Why arrival and delivery are different.</strong> If the return trip fails after unloading, the drop-off has already completed but the order fails. The simulation represents cargo transfer with a timer. It has no cargo sensor confirming that an item changed hands. A successful navigation action also says nothing about contact during the trip.</aside>
+<p>To trace this behavior, start with <a href="../catkin_ws/src/unity_slam_example/unity_slam_example/delivery_controller.py">resolve_request, run_leg and transfer</a>, then read <a href="../catkin_ws/src/unity_slam_example/unity_slam_example/delivery_queue.py">begin_next and finish_leg</a>. The first file talks to ROS. The second implements the queue transitions in plain Python.</p>
+<h2 id="pose">How ROS knows where the robot is</h2>
+<p>A pose combines position and orientation. The location “two metres ahead” moves with the robot. A station needs a fixed reference. ROS uses a tree of coordinate frames, called TF, to express one position in several useful ways.</p>
+<figure>
+<div class="flow"><div>map<span>Warehouse coordinates</span></div><b>→</b><div>odom<span>Continuous motion</span></div><b>→</b><div>base_footprint<span>Robot on floor</span></div><b>→</b><div>base_link<span>Robot body</span></div></div>
+<div class="columns"><div><h3>Laser branch</h3><code>base_link → base_scan</code><p>The scan uses the laser’s origin. TF accounts for its offset from the robot centre.</p></div><div><h3>Camera branch</h3><code>base_link → camera_link → camera_rgb_optical_frame</code><p>The optical frame looks along positive Z. Its X axis points right and Y points down.</p></div></div>
+<figcaption>Arrows show parent and child frames. A transform describes the pose of a child relative to its parent. ROS composes the links to answer a query such as “where is base_link in map?”</figcaption>
+</figure>
+<p><strong>Who publishes each link?</strong> The warehouse scene overrides the prefab’s global frame list with just <code>odom</code>. Unity converts its world pose into ROS forward-left-up coordinates and publishes the robot tree. The launch file supplies the camera transforms. Either SLAM Toolbox or AMCL owns <code>map → odom</code>. This division lets the map alignment change while short-term motion stays smooth.</p>
+<p><strong>Worked example.</strong> Imagine the robot at (4, 2) metres in the map, facing 90° counterclockwise from the map’s X axis. A point two metres straight ahead of its body is at (4, 4). Turning the robot to face the positive X axis puts an equally distant forward point at (6, 2). A tracker that compared only forward ranges could confuse a turn with object motion. Tracking in <code>odom</code> compensates for that turn.</p>
+<h3>Two ways to establish the map</h3>
+<div class="columns">
+<div><h3>Explore with SLAM</h3><p>Simultaneous localization and mapping starts with an unknown layout. SLAM Toolbox matches scans to previous observations and can correct earlier alignment when it recognizes a visited area. The occupancy grid uses 5 cm cells and a five-second map update interval. The robot can react to a fresh scan well before the next map image appears.</p></div>
+<div><h3>Repeat with AMCL</h3><p>Supplying <code>map_file</code> starts a map server and adaptive Monte Carlo localization. AMCL maintains possible robot poses called particles. Odometry moves them, laser observations favor particles whose expected walls match the scan, and resampling concentrates them. The configuration allows 500 to 2,000 particles. Similar-looking aisles make a good initial pose especially useful.</p></div>
+</div>
+<p>The station recorder asks for a fresh <code>map → base_link</code> pose. It stores metres and heading in radians alongside the ROS session ID. A new live map can have a different origin. The software checks the session even in saved-map mode. Within the same session, a large map correction can still justify recording a stop again.</p>
+<h3>How speed is measured</h3>
+<p><code>tf_odometry</code> samples the Unity pose every 0.05 simulation seconds. It subtracts two positions, divides by elapsed time and rotates the velocity into the robot frame. A forward displacement of 0.01 m over 0.05 s means 0.20 m/s. It wraps heading differences across ±π and discards repeated timestamps. After a gap longer than 0.5 s it needs a fresh pair of samples.</p>
+<p>The resulting <code>/odom</code> tells DWA how the body actually moved in simulation. A wheel target can change immediately while the physics model takes time to accelerate. This explains why a commanded speed and the observed speed can differ.</p>
+<h3>What happens when you press Pause?</h3>
+<p>Unity supplies <code>/clock</code>. Pausing freezes a loading timer. The 300-second delivery navigation deadline and the station tool’s default 180-second deadline use elapsed wall time, so either can expire while Unity is paused. Stopping and starting Play resets simulation time. Restarting ROS clears transforms from the previous timeline.</p>
 <h2>How a destination becomes motion</h2>
 <figure>
 <div class="flow"><div>Unity sensors<span>LiDAR, camera, pose and clock</span></div><b>→</b><div>ROS perception<span>Map, robot pose and moving objects</span></div><b>→</b><div class="amber">move_base<span>Route and steering</span></div></div>
@@ -56,6 +131,24 @@ input{width:100%;accent-color:#117567}
 <p><strong>Where am I?</strong> Live SLAM builds the map as the robot moves. With a saved map, AMCL estimates the robot’s position and heading by matching laser scans to known walls and shelves.</p>
 <p><strong>Which aisle?</strong> Navfn plans a route across the warehouse once per second. DWA evaluates short movements ten times per second using a local costmap, a grid that assigns higher costs near obstacles. Maximum planned forward speed is 0.2 m/s.</p>
 <p><strong>Can I keep going?</strong> The velocity guard checks the proposed motion up to 1.2 seconds ahead. It can slow or stop the wheels. A laser scan older than one second also causes it to hold the robot still.</p>
+<h2 id="sensing">How the robot recognizes a moving box</h2>
+<figure>
+<strong>One laser scan has three jobs</strong>
+<table><tr><th>Path from /scan</th><th>Question answered</th></tr>
+<tr><td>Raw returns → obstacle layers and guard</td><td>What occupies space right now? Even an object with no class label can block a route.</td></tr>
+<tr><td>Remove moving tracks → <code>/scan_static</code> → SLAM or AMCL</td><td>Which surfaces are useful landmarks? A passing cart should leave the aisle available after it leaves.</td></tr>
+<tr><td>Group points → track boxes → fuse labels → <code>/obstacles</code></td><td>What might move into the route? Both the prediction grid and guard consume the tracks.</td></tr></table>
+<figcaption>With <code>perception:=false</code>, the localization node receives raw scans. The tracker, camera detector, fusion and prediction nodes are omitted. Laser-based obstacle marking and guarding continue.</figcaption>
+</figure>
+<h3>From rays to tracked objects</h3>
+<p>The robot prefab requests 360 rays every 0.1 seconds. Unity raycasts into the physics scene and reports ranges in <code>base_scan</code>. A range r at angle θ becomes a point (r cos θ, r sin θ). For example, 2 m at 90° lies 2 m to the scanner’s left in ROS coordinates. A missing return along a ray also helps clear an older obstacle from the costmap.</p>
+<p>The angular spacing is fixed. One degree separates adjacent hits by about 1.7 cm at 1 m but 8.7 cm at 5 m on a perpendicular surface. A single fixed gap threshold would split a distant box too easily. The segmentation code adapts the gap to distance, fits oriented rectangles to clusters and filters large segments such as walls. Raw walls still reach the costmaps.</p>
+<p>In <code>odom</code>, a constant-velocity Kalman filter predicts each track’s next position. Hungarian matching assigns observed boxes to tracks jointly, reducing the chance that two tracks claim the same observation. The configured centre gate is 0.6 m. A track can move on screen when a new face of a stationary box comes into view, so the tracker checks earlier laser rays for evidence that occupied space became free or vice versa over 0.4–1.0 seconds.</p>
+<h3>What the camera contributes</h3>
+<p>The scene requests 640 × 480 JPEG frames at 30 Hz. Inference throughput depends on the machine. YOLOv8n runs through ONNX Runtime and returns image rectangles, class names and confidence scores. The bundled classes are <code>box</code>, <code>shelf</code> and <code>station</code>. A Unity worker can still appear as a generic LiDAR obstacle. A camera label of “station” carries no A, B or C identity.</p>
+<p>Fusion uses camera calibration and TF to project the corners of a laser box into the image. The laser only samples one horizontal plane, so the match compares horizontal intervals. Suppose one spans pixels 100–200 and the other 150–250. Their overlap is 50 pixels and their union is 150. The ratio 0.33 clears the 0.30 gate. With a camera score of 0.90, the fused score is about 0.60 using <code>0.90 × (0.5 + 0.5 × 0.33)</code>.</p>
+<p>A matched label lasts up to one second without another match. The box height is a 0.5 m display assumption. An object entirely below the laser plane can appear in the camera yet lack a geometric track. For code readers, the box centre stores position while <code>results[0].pose.pose.position.x/y</code> carries velocity in this project’s detection messages.</p>
+<p><a href="../catkin_ws/src/unity_slam_example/unity_slam_example/perception/tracking.py">Tracking and motion evidence</a> · <a href="../catkin_ws/src/unity_slam_example/unity_slam_example/perception/fusion.py">Projection and matching</a> · <a href="obstacle_detection.md">Training and sensor limitations</a></p>
 <h2>Why a crossing box matters</h2>
 <p>LiDAR measures geometry and tracks motion. The camera model recognizes boxes, shelves and stations. ROS matches camera labels to laser tracks. Moving returns are filtered out of the SLAM input so a passing box leaves less of a trail on the map.</p>
 <figure>
@@ -82,7 +175,97 @@ function update() {
 slider.addEventListener('input', update);
 update();
 </script>
-<h2>How long did the benchmark routes take?</h2>
+<h3>How the prediction changes a route</h3>
+<p>A box moving at 0.5 m/s travels 0.4 m in 0.8 s and 1 m in 2 s. The predictor projects its outline at 0.2 s intervals. For a moving track it requires at least 0.15 m/s and a score of 0.30. A stale track older than 0.5 s drops out of prediction. The underlying live scan still marks visible surfaces.</p>
+<figure>
+<strong>Cost assigned to a single predicted outline</strong>
+<div class="bar"><span>+0.0 s</span><i style="--size:100%"></i><strong>100</strong></div>
+<div class="bar"><span>+0.8 s</span><i style="--size:100%"></i><strong>100</strong></div>
+<div class="bar"><span>+1.0 s</span><i style="--size:72%"></i><strong>72</strong></div>
+<div class="bar"><span>+1.4 s</span><i style="--size:55%"></i><strong>55</strong></div>
+<div class="bar"><span>+2.0 s</span><i style="--size:30%"></i><strong>30</strong></div>
+<figcaption>Selected samples on the 0–100 prediction grid. A value of 100 blocks the cell. Smaller values increase the cost of a candidate trajectory. The plotted values precede inflation and merging with other obstacles.</figcaption>
+</figure>
+<p>The prediction layer replaces its previous grid each update and combines with the scan by taking the higher cost. This keeps an outdated forecast from lingering and prevents a low prediction cost from clearing a real wall. Projected points within 0.45 m of the robot centre are excluded so the planner can still find a way out. The guard separately checks nearby moving boxes.</p>
+<h2 id="planning">Why the route and the next turn can disagree</h2>
+<p>A warehouse occupancy map describes where surfaces probably exist. A costmap assigns a driving cost to each cell. Inflation adds a penalty around obstacles to encourage clearance. A corridor can have a visible gap and still be too expensive or too narrow for the robot’s footprint.</p>
+<table><tr><th>Setting</th><th>Global costmap</th><th>Local costmap</th></tr>
+<tr><td>Purpose</td><td>Choose a route around shelf rows</td><td>Choose an immediately feasible arc</td></tr>
+<tr><td>Frame and area</td><td>Warehouse map in <code>map</code></td><td>Rolling 6 × 6 m window in <code>odom</code></td></tr>
+<tr><td>Inputs</td><td>Map, scan, inflation</td><td>Scan, optional prediction, inflation</td></tr>
+<tr><td>Update rate</td><td>2 Hz</td><td>10 Hz, published for display at 5 Hz</td></tr>
+<tr><td>Mark / clear range</td><td>6 m / 7 m</td><td>3 m / 4 m</td></tr>
+<tr><td>Inflation radius</td><td>0.60 m</td><td>0.30 m</td></tr></table>
+<p>At 5 cm per cell the local grid contains 120 × 120 cells. The 0.25 m robot radius occupies five cells from centre to edge. A 0.70 m gap leaves only 0.10 m on each side of a perfectly centred 0.50 m footprint. That is two cells of margin per side. A small shift in the estimated pose or a turn near a post can change which motions are valid.</p>
+<h3>Navfn chooses an aisle</h3>
+<p>Navfn uses Dijkstra search on the global costs. Going farther around the end of a rack can cost less than squeezing past an inflated corner. The global planner may traverse unknown space. It has zero fallback tolerance for moving a blocked target to a nearby cell. This matters when a station coordinate accidentally lands inside a shelf.</p>
+<h3>DWA chooses a velocity</h3>
+<p>Every 0.1 s the Dynamic Window Approach looks at velocities reachable from the measured speed given acceleration limits. The configuration requests 15 forward-speed samples, one lateral sample and 20 turn-rate samples. The differential-drive robot cannot slide sideways. DWA simulates each candidate for two seconds, rejects collisions and scores the remaining choices for path following, progress toward the goal and obstacle cost.</p>
+<p>At the 0.2 m/s forward limit, a straight two-second rollout covers only 0.40 m. The global plan supplies direction beyond that distance. The configured path, goal and obstacle weights are 32, 24 and 0.1. Their inputs use different scales, so interpreting those numbers as percentages would give a misleading picture.</p>
+<figure>
+<svg viewBox="0 0 620 240" role="img" aria-label="Three illustrative candidate paths. Straight ahead intersects a box. A curved path clears the box. A sharper curve moves farther from the planned route.">
+<rect x="255" y="78" width="113" height="86" rx="8" fill="#fae4c5"/>
+<rect x="277" y="96" width="69" height="50" rx="3" fill="#984b24"/>
+<path d="M60 120H578" stroke="#738590" stroke-dasharray="6 6" stroke-width="2"/>
+<path d="M60 120H272" stroke="#ad481c" stroke-width="4"/>
+<path d="M60 120C210 120 155 34 305 34S450 120 578 120" stroke="#067466" stroke-width="5" fill="none"/>
+<path d="M60 120C210 120 206 218 328 218" stroke="#5865a4" stroke-width="4" fill="none" stroke-dasharray="12 5"/>
+<circle cx="60" cy="120" r="17" fill="#173440"/>
+<circle cx="578" cy="120" r="10" fill="#067466"/>
+</svg>
+<figcaption>Conceptual path choices across several control cycles. The straight segment meets a box. The upper detour rejoins the route. The lower dashed path takes the robot farther away. Each controller update commits only the next velocity command.</figcaption>
+</figure>
+<h3>Arrival and recovery</h3>
+<p>DWA accepts 0.25 m position error and 0.25 radians of heading error, about 14°. Once position is accepted it can finish rotating toward the target heading. These arrival tolerances serve a different purpose from Navfn’s zero fallback tolerance. The planner aims at the requested point and the controller decides when it has arrived close enough.</p>
+<p>If planning or control repeatedly fails, the patience settings are two seconds. A separate oscillation check watches for less than 0.1 m of progress over ten seconds. The configured recovery sequence clears stale obstacle observations outside a 3 m square first, then uses repeated 1 m resets. A real obstruction can reappear on the next scan. A recovery attempt does not guarantee a valid route.</p>
+<p><a href="../catkin_ws/src/unity_slam_example/config/move_base.yaml">Planner settings</a> · <a href="../catkin_ws/src/unity_slam_example/config/perception.yaml">Prediction settings</a> · <a href="../catkin_ws/src/unity_slam_example/config/move_base_predicted.yaml">Costmap layer order</a></p>
+<h2 id="wheels">From a proposed velocity to two spinning wheels</h2>
+<p>A <code>Twist</code> message has two components that matter here. <code>linear.x</code> is forward speed v in metres per second. <code>angular.z</code> is yaw rate ω in radians per second. Positive ROS yaw turns left. The same message type appears at three points in automatic driving. Their values can differ.</p>
+<div class="flow"><div>/cmd_vel_dwa<span>Planner proposal</span></div><b>→</b><div>/cmd_vel_nav<span>Reverse-limited</span></div><b>→</b><div>/cmd_vel<span>Guarded output</span></div></div>
+<p><strong>Reverse limiter.</strong> DWA can request −0.05 m/s to back away from an obstruction. The limiter accumulates commanded reverse distance. At that speed, about three seconds spends its 0.15 m allowance. A further over-budget reverse command becomes a turn in place at 0.4 rad/s. A forward command of at least 0.03 m/s resets the allowance. The calculation uses command duration, so actual wheel travel can differ.</p>
+<p><strong>Velocity guard.</strong> The guard checks a circular footprint every 0.1 s along the proposed arc for 1.2 s. It looks for six previously external scan points entering the footprint or a moving rectangle that the robot would approach dangerously. For moving objects it compares the proposed motion with standing still, which can leave an escape motion available. It scales both speeds by the last clear time divided by 1.2 s.</p>
+<figure>
+<strong>Try one controller update</strong>
+<p>Set a proposed speed and turn. Then change when the guard predicts contact. The wheel speeds below use the actual prefab dimensions.</p>
+<label for="velocity">Forward speed · <output id="vout">0.20 m/s</output></label>
+<input type="range" min="0" max="0.20" step="0.01" value="0.20" id="velocity">
+<label for="turn">ROS turn rate · <output id="wout">0.40 rad/s</output></label>
+<input type="range" min="-0.5" max="0.5" step="0.05" value="0.4" id="turn">
+<label for="hit">First predicted contact · <output id="hout">0.7 s</output></label>
+<input type="range" min="1" max="13" step="1" value="7" id="hit">
+<table><tr><th>After guard</th><th>Wheel 1 target</th><th>Wheel 2 target</th></tr>
+<tr><td id="guarded">0.100 m/s · 0.200 rad/s</td><td id="left">124°/s</td><td id="right">224°/s</td></tr></table>
+<figcaption id="reason">First contact at 0.7 s leaves 0.6 s clear, so the guard sends 50% of each requested speed.</figcaption>
+</figure>
+<script>
+function showWheels() {
+  const speed = Number(document.getElementById('velocity').value);
+  const yaw = Number(document.getElementById('turn').value);
+  const sample = Number(document.getElementById('hit').value);
+  const scale = (sample - 1) / 12;
+  const wheel = linear => Math.round(linear * scale / 0.033 * 180 / Math.PI) + '°/s';
+  const show = (id, value) => document.getElementById(id).textContent = value;
+  show('vout', speed.toFixed(2) + ' m/s');
+  show('wout', yaw.toFixed(2) + ' rad/s');
+  show('hout', sample === 13 ? 'Clear through 1.2 s' : (sample / 10).toFixed(1) + ' s');
+  show('guarded', (speed * scale).toFixed(3) + ' m/s · ' + (yaw * scale).toFixed(3) + ' rad/s');
+  show('left', wheel(speed - yaw * 0.144));
+  show('right', wheel(speed + yaw * 0.144));
+  show('reason', sample === 13 ? 'The guard passes both speeds through at full scale.' :
+    ((sample - 1) / 10).toFixed(1) + ' s clear out of 1.2 s. The guard sends ' +
+    Math.round(scale * 100) + '% of each requested speed.');
+}
+for (const control of ['velocity', 'turn', 'hit']) {
+  document.getElementById(control).addEventListener('input', showWheels);
+}
+showWheels();
+</script>
+<p>Try setting the forward speed to zero and moving the contact slider fully right. With a nonzero turn rate, the wheels spin in opposite directions. Set the turn rate to zero and increase forward speed. Both wheels now agree. The contact slider supplies an illustrative guard input. The real guard derives contact from scan geometry and moving tracks.</p>
+<p><strong>Unity conversion.</strong> The robot’s wheels are 0.288 m apart. Their radius is 0.033 m. The controller flips the ROS yaw sign for Unity, then calculates wheel targets equivalent to <code>(v − 0.144ω) / 0.033</code> and <code>(v + 0.144ω) / 0.033</code> in rad/s. Multiplying by 180/π gives the degrees per second expected by the articulation drives. Friction, contact and acceleration affect the measured result. Unity zeros stale commands after 0.5 seconds of game time.</p>
+<h3>What changes when you drive by hand?</h3>
+<p>Press P to enter first-person driving. With assistance on, holding W publishes <code>/cmd_vel_teleop</code>. The first active steering input cancels autonomous navigation. <code>teleop_assist</code> remembers a desired heading, examines obstacles up to 10 m away and sends its choice to <code>/cmd_vel_nav</code>. That skips the autonomous reverse limiter and still passes through the guard. O toggles direct keyboard mode, where the Unity controller reads the keys locally.</p>
+<p><a href="../catkin_ws/src/unity_slam_example/unity_slam_example/reverse_limit.py">ReverseBudget</a> · <a href="../catkin_ws/src/unity_slam_example/unity_slam_example/guard_math.py">safe_time and guard_twist</a> · <a href="../UnityProject/Assets/Scripts/AGVController.cs">RobotInput</a> · <a href="../UnityProject/Assets/Prefabs/TurtleBot3ManualConfig.prefab">Prefab dimensions</a></p>
+<h2 id="results">How long did the benchmark routes take?</h2>
 <figure>
 <strong>Reported time to goal in seconds</strong>
 <div class="bar"><span>Box in path</span><i style="--size:31.200000000000003%"></i><strong>39 s</strong></div>
@@ -93,12 +276,20 @@ update();
 <figcaption>October 2026 ROS scenario benchmarks, three trials per scene. All five scenarios reached the goal in 3/3 trials. Scene lengths and layouts differ. These figures describe synthetic test routes. <a href="obstacle_avoidance.md">Benchmark tables</a></figcaption>
 </figure>
 <p>The tight aisle left just 0.14 m of closest clearance. The separate overtaking and sweeping scenarios recorded contact even when the robot reached the goal. Track contact and arrival separately in the final demo.</p>
-<h2>Where to read the code</h2>
+<h2 id="code">How to find your way through the repository</h2>
+<p>Start in <code>scripts/run_ros.sh</code>. The script links the catkin workspace’s <code>src</code> to the project sources, builds the packages, sources the generated environment and runs a launch file. The workspace’s <code>build</code> and <code>devel</code> directories are generated outputs. Change the source files inside the Git checkout.</p>
+<p>Under <code>catkin_ws/src</code>, <code>ROS-TCP-Endpoint</code> bridges Unity messages, <code>uc2_vision_msgs</code> defines the detection formats, and <code>unity_slam_example</code> contains the navigation application. Most files in its <code>nodes/</code> directory are short executable entry points. Follow their imports into the Python package of the same name. Planner plugins themselves come from the installed ROS navigation stack.</p>
+<p>On the Unity side, inspect the scene instance, then the prefab, then C# defaults. Scene overrides take precedence. For example, <code>AGVController.cs</code> declares a default angular limit of 1 rad/s, but the robot prefab sets 0.5 rad/s. The planner uses that lower value.</p>
 <table><tr><th>Question</th><th>Starting point</th></tr>
 <tr><td>Which nodes run?</td><td><a href="../catkin_ws/src/unity_slam_example/launch/unity_slam_example.launch">ROS launch file</a></td></tr>
 <tr><td>What controls steering?</td><td><a href="../catkin_ws/src/unity_slam_example/config/move_base.yaml">Planner and costmap settings</a></td></tr>
 <tr><td>How are orders handled?</td><td><a href="../catkin_ws/src/unity_slam_example/unity_slam_example/delivery_controller.py">Delivery controller</a></td></tr>
 <tr><td>How does the robot move?</td><td><a href="../UnityProject/Assets/Scripts/AGVController.cs">Unity wheel controller</a></td></tr></table>
 <p><a href="media/rviz_path_planning_demo.gif">Watch route planning</a> · <a href="media/obstacle_avoidance_demo.gif">Watch assisted driving</a></p>
+<h3>Check your understanding</h3>
+<details><summary>Why can the robot avoid a box when the overlay has no label?</summary><p>Raw scan returns still feed the costmaps and guard. A tracked laser box can retain the generic obstacle class. Diagnosis starts with the camera stream only if the missing information is the label.</p></details>
+<details><summary>Why can a green planned route coexist with a stationary robot?</summary><p>The route answers a global question. A local prediction may invalidate nearby motions. A nonzero local proposal can also be reduced by the guard. Compare the three velocity topics, then check the wheel targets and measured speeds.</p></details>
+<details><summary>Why might every station trial pass yet an order fail?</summary><p>Station trials send navigation actions directly. A delivery also needs valid queue input, both transfer timers and a successful home leg. Inspect the last stage for that order ID.</p></details>
+<p><a href="integration-guide.html#trace">Follow the same delivery in a running ROS session →</a></p>
 </main>
 </html>
