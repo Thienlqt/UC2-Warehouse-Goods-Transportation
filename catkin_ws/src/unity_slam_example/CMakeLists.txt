@@ -15,6 +15,7 @@ catkin_install_python(PROGRAMS
   nodes/predicted_obstacles
   nodes/teleop_assist
   nodes/station_nav
+  nodes/delivery_controller
   DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION})
 
 install(DIRECTORY config launch models rviz

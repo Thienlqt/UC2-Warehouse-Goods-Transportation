@@ -10,7 +10,9 @@ container_name=unity-nav2
 if [ $# -gt 0 ] && [[ $1 != *:=* ]]; then container_name=$1; shift; fi
 launch_args=""                       # name:=value arguments go to roslaunch
 if [ $# -gt 0 ]; then launch_args=$(printf '%q ' "$@"); fi
-image_name="${IMAGE:-unity-robotics:noetic}"
+# Use the canonical local image name: recent Docker Desktop versions may list the short tag
+# but fail `docker image inspect` on it, while the fully qualified name resolves correctly.
+image_name="${IMAGE:-docker.io/library/unity-robotics:noetic}"
 ws=/home/ubuntu/catkin_ws
 
 if docker container inspect "$container_name" >/dev/null 2>&1; then
