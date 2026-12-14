@@ -59,6 +59,9 @@ pressing Play again ([why](docs/troubleshooting.md#the-robot-ignores-goals)).
 
 ## Working together
 
+For Tài's navigation tests, [record named stations and log navigation results](docs/station_navigation.md)
+with `rosrun unity_slam_example station_nav`.
+
 - Branch from `main`, open a pull request, and get a review before merging.
 - Unity: never commit `Library/`, `Temp/`, `Logs/` or `UserSettings/` (git-ignored). Always commit a
   new asset together with its `.meta` file. Coordinate edits to `SimpleWarehouseScene`: scene

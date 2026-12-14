@@ -1,0 +1,10 @@
+# Record real stopping poses with: rosrun unity_slam_example station_nav record NAME
+# Coordinates are ROS map-frame metres and yaw radians, not Unity coordinates.
+# The tool writes to ~/.ros/uc2/stations.yaml by default; this is a template only.
+frame_id: map
+session_id: null
+stations:
+  storage: null
+  station_a: null
+  station_b: null
+  station_c: null
