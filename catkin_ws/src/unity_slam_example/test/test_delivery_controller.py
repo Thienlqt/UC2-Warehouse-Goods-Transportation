@@ -135,3 +135,28 @@ def test_cancel_while_loading_stops_before_dropoff(monkeypatch):
     node.run()
     assert len(node.client.goals) == 1
     assert node.statuses[-1][:3] == ("first", "canceled", "pickup")
+
+
+def test_named_delivery_requires_current_recordings(monkeypatch, tmp_path):
+    from unity_slam_example.station_navigation import empty_stations, save_stations
+
+    path = tmp_path / "stations.yaml"
+    params = {"~station_file": str(path), "/run_id": "current"}
+    monkeypatch.setattr(rospy, "get_param", params.get)
+    node = controller(monkeypatch, [GoalStatus.SUCCEEDED] * 3)
+    data = empty_stations()
+    data["session_id"] = "old"
+    data["stations"]["storage"] = {"x": 1, "y": 0, "yaw": 0}
+    message = String(data=json.dumps({"id": "test", "destination": "station_b"}))
+    save_stations(path, data)
+    node.on_request(message)
+    assert node.statuses[-1][1] == "rejected"
+    data["session_id"] = "current"
+    save_stations(path, data)
+    node.on_request(message)
+    assert node.statuses[-1][1] == "rejected"
+    data["stations"]["station_b"] = {"x": 5, "y": 3, "yaw": 0}
+    save_stations(path, data)
+    node.on_request(message)
+    node.run()
+    assert [g.target_pose.pose.position.x for g in node.client.goals] == [1, 5, 1]

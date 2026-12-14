@@ -29,7 +29,16 @@ In the container, open a shell with:
 docker exec -it -u ubuntu -e HOME=/home/ubuntu unity-nav2 bash
 ```
 
-Request a delivery (substitute reachable map coordinates):
+For a named delivery, record Storage and the destination in the same ROS session
+using [station_nav](station_navigation.md). The controller reads
+`~/.ros/uc2/stations.yaml` on the ROS host by default. It resolves the pickup and home
+to Storage when the request enters the queue. Use a unique order ID each time.
+
+```bash
+rostopic pub -1 /delivery/request std_msgs/String '{"data":"{\"id\":\"run-01\",\"destination\":\"station_a\"}"}'
+```
+
+Alternatively, request a delivery with explicit coordinates (substitute reachable map coordinates):
 
 ```bash
 rostopic pub -1 /delivery/request std_msgs/String '{data: "{\"id\":\"order-001\",\"pickup\":{\"x\":1.0,\"y\":2.0,\"yaw\":0.0},\"dropoff\":{\"x\":3.0,\"y\":2.0,\"yaw\":1.57},\"home\":{\"x\":0.0,\"y\":0.0,\"yaw\":0.0}}"}'

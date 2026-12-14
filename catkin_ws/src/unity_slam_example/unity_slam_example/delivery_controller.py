@@ -2,16 +2,39 @@
 
 import json
 import math
+from pathlib import Path
 import threading
 import time
 
 import actionlib
 import rospy
+import yaml
 from actionlib_msgs.msg import GoalStatus
 from move_base_msgs.msg import MoveBaseAction, MoveBaseGoal
 from std_msgs.msg import String
 
 from unity_slam_example.delivery_queue import DeliveryQueue, parse_request
+from unity_slam_example.station_navigation import DEFAULT_DIR, check_session, load_stations
+
+
+def resolve_request(payload):
+    """Resolve named stops in the current map session at queue entry."""
+    if not isinstance(payload, dict) or 'destination' not in payload:
+        return parse_request(json.dumps(payload))
+    if any(key in payload for key in ('pickup', 'dropoff', 'home')):
+        raise ValueError("Choose a named destination or explicit poses")
+    destination = payload['destination']
+    if destination not in ('station_a', 'station_b', 'station_c'):
+        raise ValueError("Expected station_a, station_b or station_c")
+    path = Path(rospy.get_param('~station_file', str(DEFAULT_DIR / 'stations.yaml'))).expanduser()
+    data = load_stations(path)
+    check_session(data, rospy.get_param('/run_id', ''))
+    stops = data['stations']
+    for name in ('storage', destination):
+        if stops.get(name) is None:
+            raise ValueError('Record %s before requesting delivery' % name)
+    payload.update(pickup=stops['storage'], dropoff=stops[destination], home=stops['storage'])
+    return parse_request(json.dumps(payload))
 
 
 class DeliveryController:
@@ -44,14 +67,17 @@ class DeliveryController:
         rospy.loginfo("Delivery %s: %s %s %s", request_id, state, stage or "", detail)
 
     def on_request(self, message):
-        request = None
+        request_id = ""
         try:
-            request = parse_request(message.data)
+            payload = json.loads(message.data)
+            if isinstance(payload, dict) and isinstance(payload.get("id"), str):
+                request_id = payload["id"].strip()
+            request = resolve_request(payload)
             with self.lock:
                 self.queue.enqueue(request)
                 position = len(self.queue.pending)
-        except ValueError as exc:
-            self.publish_status(request.request_id if request else "", "rejected",
+        except (OSError, ValueError, yaml.YAMLError) as exc:
+            self.publish_status(request_id, "rejected",
                                 detail=str(exc))
             return
         self.publish_status(request.request_id, "queued", detail="position %d" % position)
