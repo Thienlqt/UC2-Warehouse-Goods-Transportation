@@ -16,6 +16,7 @@ catkin_install_python(PROGRAMS
   nodes/teleop_assist
   nodes/station_nav
   nodes/delivery_controller
+  nodes/experience_recorder
   DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION})
 
 install(DIRECTORY config launch models rviz

@@ -1,0 +1,778 @@
+{
+  "configs": {
+    "amcl": {
+      "params": {
+        "base_frame_id": "base_footprint",
+        "global_frame_id": "map",
+        "gui_publish_rate": 10.0,
+        "kld_err": 0.05,
+        "laser_lambda_short": 0.1,
+        "laser_likelihood_max_dist": 2.0,
+        "laser_max_beams": 60,
+        "laser_model_type": "likelihood_field",
+        "laser_sigma_hit": 0.2,
+        "laser_z_hit": 0.95,
+        "laser_z_max": 0.05,
+        "laser_z_rand": 0.05,
+        "laser_z_short": 0.1,
+        "max_particles": 2000,
+        "min_particles": 500,
+        "odom_alpha1": 0.005,
+        "odom_alpha2": 0.005,
+        "odom_alpha3": 0.01,
+        "odom_alpha4": 0.005,
+        "odom_frame_id": "odom",
+        "odom_model_type": "diff-corrected",
+        "resample_interval": 1,
+        "transform_tolerance": 2.0,
+        "update_min_a": 0.5,
+        "update_min_d": 0.2
+      },
+      "path": "catkin_ws/src/unity_slam_example/config/amcl.yaml",
+      "sha256": "c43b9ad923c77f569abbe4585b20ae49c501ada4a330115d2ba6e37048c26902"
+    },
+    "learning": {
+      "params": {
+        "experience_recorder": {
+          "decision_period_s": 0.1,
+          "pipeline_delay_max_s": 0.05,
+          "stale_threshold_s": 0.25,
+          "topics": {
+            "cmd_vel": "/cmd_vel",
+            "cmd_vel_dwa": "/cmd_vel_dwa",
+            "cmd_vel_nav": "/cmd_vel_nav",
+            "cmd_vel_rl": "/cmd_vel_rl",
+            "goal": "/move_base_simple/goal",
+            "move_base_result": "/move_base/result",
+            "obstacles": "/obstacles",
+            "odom": "/odom",
+            "plan": "/move_base/NavfnROS/plan",
+            "scan": "/scan"
+          }
+        },
+        "feature_schema_version": "1.0",
+        "models": {
+          "ppo_policy": "",
+          "world_model": ""
+        },
+        "navigation_mode": "baseline",
+        "rl_navigation": {
+          "deadline_ms": 75.0,
+          "enabled": false,
+          "max_vel_theta": 0.5,
+          "max_vel_x": 0.2,
+          "min_vel_x": -0.05
+        }
+      },
+      "path": "catkin_ws/src/unity_slam_example/config/learning.yaml",
+      "sha256": "859aa96393aa307a325edeba08d8295e28c937c767a62b9da5a09ed7e3039418"
+    },
+    "move_base": {
+      "params": {
+        "DWAPlannerROS": {
+          "acc_lim_theta": 2.5,
+          "acc_lim_trans": 2.5,
+          "acc_lim_x": 2.5,
+          "acc_lim_y": 0.0,
+          "angular_sim_granularity": 0.025,
+          "forward_point_distance": 0.1,
+          "goal_distance_bias": 24.0,
+          "holonomic_robot": false,
+          "latch_xy_goal_tolerance": true,
+          "max_vel_theta": 0.5,
+          "max_vel_trans": 0.2,
+          "max_vel_x": 0.2,
+          "max_vel_y": 0.0,
+          "min_vel_theta": 0.2,
+          "min_vel_trans": 0.03,
+          "min_vel_x": -0.05,
+          "min_vel_y": 0.0,
+          "occdist_scale": 0.1,
+          "oscillation_reset_dist": 0.01,
+          "path_distance_bias": 32.0,
+          "prune_plan": true,
+          "publish_cost_grid_pc": false,
+          "publish_traj_pc": false,
+          "sim_granularity": 0.05,
+          "sim_time": 2.0,
+          "stop_time_buffer": 0.2,
+          "theta_stopped_vel": 0.02,
+          "trans_stopped_vel": 0.02,
+          "vth_samples": 20,
+          "vx_samples": 15,
+          "vy_samples": 1,
+          "xy_goal_tolerance": 0.25,
+          "yaw_goal_tolerance": 0.25
+        },
+        "NavfnROS": {
+          "allow_unknown": true,
+          "default_tolerance": 0.0,
+          "use_dijkstra": true,
+          "visualize_potential": false
+        },
+        "TrajectoryPlannerROS": {
+          "acc_lim_theta": 2.5,
+          "max_vel_theta": 0.5,
+          "min_in_place_vel_theta": 0.2,
+          "yaw_goal_tolerance": 0.25
+        },
+        "aggressive_reset_1": {
+          "layer_names": [
+            "obstacle_layer"
+          ],
+          "reset_distance": 1.0
+        },
+        "aggressive_reset_10": {
+          "layer_names": [
+            "obstacle_layer"
+          ],
+          "reset_distance": 1.0
+        },
+        "aggressive_reset_11": {
+          "layer_names": [
+            "obstacle_layer"
+          ],
+          "reset_distance": 1.0
+        },
+        "aggressive_reset_12": {
+          "layer_names": [
+            "obstacle_layer"
+          ],
+          "reset_distance": 1.0
+        },
+        "aggressive_reset_13": {
+          "layer_names": [
+            "obstacle_layer"
+          ],
+          "reset_distance": 1.0
+        },
+        "aggressive_reset_14": {
+          "layer_names": [
+            "obstacle_layer"
+          ],
+          "reset_distance": 1.0
+        },
+        "aggressive_reset_15": {
+          "layer_names": [
+            "obstacle_layer"
+          ],
+          "reset_distance": 1.0
+        },
+        "aggressive_reset_16": {
+          "layer_names": [
+            "obstacle_layer"
+          ],
+          "reset_distance": 1.0
+        },
+        "aggressive_reset_17": {
+          "layer_names": [
+            "obstacle_layer"
+          ],
+          "reset_distance": 1.0
+        },
+        "aggressive_reset_18": {
+          "layer_names": [
+            "obstacle_layer"
+          ],
+          "reset_distance": 1.0
+        },
+        "aggressive_reset_19": {
+          "layer_names": [
+            "obstacle_layer"
+          ],
+          "reset_distance": 1.0
+        },
+        "aggressive_reset_2": {
+          "layer_names": [
+            "obstacle_layer"
+          ],
+          "reset_distance": 1.0
+        },
+        "aggressive_reset_20": {
+          "layer_names": [
+            "obstacle_layer"
+          ],
+          "reset_distance": 1.0
+        },
+        "aggressive_reset_21": {
+          "layer_names": [
+            "obstacle_layer"
+          ],
+          "reset_distance": 1.0
+        },
+        "aggressive_reset_3": {
+          "layer_names": [
+            "obstacle_layer"
+          ],
+          "reset_distance": 1.0
+        },
+        "aggressive_reset_4": {
+          "layer_names": [
+            "obstacle_layer"
+          ],
+          "reset_distance": 1.0
+        },
+        "aggressive_reset_5": {
+          "layer_names": [
+            "obstacle_layer"
+          ],
+          "reset_distance": 1.0
+        },
+        "aggressive_reset_6": {
+          "layer_names": [
+            "obstacle_layer"
+          ],
+          "reset_distance": 1.0
+        },
+        "aggressive_reset_7": {
+          "layer_names": [
+            "obstacle_layer"
+          ],
+          "reset_distance": 1.0
+        },
+        "aggressive_reset_8": {
+          "layer_names": [
+            "obstacle_layer"
+          ],
+          "reset_distance": 1.0
+        },
+        "aggressive_reset_9": {
+          "layer_names": [
+            "obstacle_layer"
+          ],
+          "reset_distance": 1.0
+        },
+        "base_global_planner": "navfn/NavfnROS",
+        "base_local_planner": "dwa_local_planner/DWAPlannerROS",
+        "clearing_rotation_allowed": true,
+        "conservative_reset": {
+          "layer_names": [
+            "obstacle_layer"
+          ],
+          "reset_distance": 3.0
+        },
+        "controller_frequency": 10.0,
+        "controller_patience": 2.0,
+        "global_costmap": {
+          "always_send_full_costmap": true,
+          "global_frame": "map",
+          "inflation_layer": {
+            "cost_scaling_factor": 3.0,
+            "inflation_radius": 0.6
+          },
+          "obstacle_layer": {
+            "footprint_clearing_enabled": true,
+            "observation_sources": "scan",
+            "scan": {
+              "clearing": true,
+              "data_type": "LaserScan",
+              "expected_update_rate": 0.5,
+              "inf_is_valid": true,
+              "marking": true,
+              "max_obstacle_height": 2.0,
+              "min_obstacle_height": 0.0,
+              "observation_persistence": 0.0,
+              "obstacle_range": 6.0,
+              "raytrace_range": 7.0,
+              "topic": "/scan"
+            }
+          },
+          "plugins": [
+            {
+              "name": "static_layer",
+              "type": "costmap_2d::StaticLayer"
+            },
+            {
+              "name": "obstacle_layer",
+              "type": "costmap_2d::ObstacleLayer"
+            },
+            {
+              "name": "inflation_layer",
+              "type": "costmap_2d::InflationLayer"
+            }
+          ],
+          "publish_frequency": 2.0,
+          "resolution": 0.05,
+          "robot_base_frame": "base_link",
+          "robot_radius": 0.25,
+          "static_layer": {
+            "map_topic": "/map",
+            "subscribe_to_updates": true
+          },
+          "track_unknown_space": true,
+          "transform_tolerance": 2.0,
+          "update_frequency": 2.0
+        },
+        "local_costmap": {
+          "always_send_full_costmap": true,
+          "global_frame": "odom",
+          "height": 6,
+          "inflation_layer": {
+            "cost_scaling_factor": 3.0,
+            "inflation_radius": 0.3
+          },
+          "obstacle_layer": {
+            "footprint_clearing_enabled": true,
+            "observation_sources": "scan",
+            "scan": {
+              "clearing": true,
+              "data_type": "LaserScan",
+              "expected_update_rate": 0.5,
+              "inf_is_valid": true,
+              "marking": true,
+              "max_obstacle_height": 2.0,
+              "min_obstacle_height": 0.0,
+              "observation_persistence": 0.0,
+              "obstacle_range": 3.0,
+              "raytrace_range": 4.0,
+              "topic": "/scan"
+            }
+          },
+          "plugins": [
+            {
+              "name": "obstacle_layer",
+              "type": "costmap_2d::ObstacleLayer"
+            },
+            {
+              "name": "inflation_layer",
+              "type": "costmap_2d::InflationLayer"
+            }
+          ],
+          "publish_frequency": 5.0,
+          "resolution": 0.05,
+          "robot_base_frame": "base_link",
+          "robot_radius": 0.25,
+          "rolling_window": true,
+          "transform_tolerance": 2.0,
+          "update_frequency": 10.0,
+          "width": 6
+        },
+        "max_planning_retries": -1,
+        "obstacle_layer_scan": {
+          "clearing": true,
+          "data_type": "LaserScan",
+          "expected_update_rate": 0.5,
+          "inf_is_valid": true,
+          "marking": true,
+          "max_obstacle_height": 2.0,
+          "min_obstacle_height": 0.0,
+          "observation_persistence": 0.0,
+          "obstacle_range": 3.0,
+          "raytrace_range": 4.0,
+          "topic": "/scan"
+        },
+        "oscillation_distance": 0.1,
+        "oscillation_timeout": 10.0,
+        "planner_frequency": 1.0,
+        "planner_patience": 2.0,
+        "recovery_behavior_enabled": true,
+        "recovery_behaviors": [
+          {
+            "name": "conservative_reset",
+            "type": "clear_costmap_recovery/ClearCostmapRecovery"
+          },
+          {
+            "name": "aggressive_reset_1",
+            "type": "clear_costmap_recovery/ClearCostmapRecovery"
+          },
+          {
+            "name": "aggressive_reset_2",
+            "type": "clear_costmap_recovery/ClearCostmapRecovery"
+          },
+          {
+            "name": "aggressive_reset_3",
+            "type": "clear_costmap_recovery/ClearCostmapRecovery"
+          },
+          {
+            "name": "aggressive_reset_4",
+            "type": "clear_costmap_recovery/ClearCostmapRecovery"
+          },
+          {
+            "name": "aggressive_reset_5",
+            "type": "clear_costmap_recovery/ClearCostmapRecovery"
+          },
+          {
+            "name": "aggressive_reset_6",
+            "type": "clear_costmap_recovery/ClearCostmapRecovery"
+          },
+          {
+            "name": "aggressive_reset_7",
+            "type": "clear_costmap_recovery/ClearCostmapRecovery"
+          },
+          {
+            "name": "aggressive_reset_8",
+            "type": "clear_costmap_recovery/ClearCostmapRecovery"
+          },
+          {
+            "name": "aggressive_reset_9",
+            "type": "clear_costmap_recovery/ClearCostmapRecovery"
+          },
+          {
+            "name": "aggressive_reset_10",
+            "type": "clear_costmap_recovery/ClearCostmapRecovery"
+          },
+          {
+            "name": "aggressive_reset_11",
+            "type": "clear_costmap_recovery/ClearCostmapRecovery"
+          },
+          {
+            "name": "aggressive_reset_12",
+            "type": "clear_costmap_recovery/ClearCostmapRecovery"
+          },
+          {
+            "name": "aggressive_reset_13",
+            "type": "clear_costmap_recovery/ClearCostmapRecovery"
+          },
+          {
+            "name": "aggressive_reset_14",
+            "type": "clear_costmap_recovery/ClearCostmapRecovery"
+          },
+          {
+            "name": "aggressive_reset_15",
+            "type": "clear_costmap_recovery/ClearCostmapRecovery"
+          },
+          {
+            "name": "aggressive_reset_16",
+            "type": "clear_costmap_recovery/ClearCostmapRecovery"
+          },
+          {
+            "name": "aggressive_reset_17",
+            "type": "clear_costmap_recovery/ClearCostmapRecovery"
+          },
+          {
+            "name": "aggressive_reset_18",
+            "type": "clear_costmap_recovery/ClearCostmapRecovery"
+          },
+          {
+            "name": "aggressive_reset_19",
+            "type": "clear_costmap_recovery/ClearCostmapRecovery"
+          },
+          {
+            "name": "aggressive_reset_20",
+            "type": "clear_costmap_recovery/ClearCostmapRecovery"
+          },
+          {
+            "name": "aggressive_reset_21",
+            "type": "clear_costmap_recovery/ClearCostmapRecovery"
+          }
+        ],
+        "shutdown_costmaps": false
+      },
+      "path": "catkin_ws/src/unity_slam_example/config/move_base.yaml",
+      "sha256": "d5d4e08d18d70302b0adc8860c71611f428036483d143105a023e8e39dc78128"
+    },
+    "move_base_predicted": {
+      "params": {
+        "local_costmap": {
+          "plugins": [
+            {
+              "name": "obstacle_layer",
+              "type": "costmap_2d::ObstacleLayer"
+            },
+            {
+              "name": "predicted_layer",
+              "type": "costmap_2d::StaticLayer"
+            },
+            {
+              "name": "inflation_layer",
+              "type": "costmap_2d::InflationLayer"
+            }
+          ],
+          "predicted_layer": {
+            "lethal_cost_threshold": 100,
+            "map_topic": "/obstacles_predicted",
+            "subscribe_to_updates": false,
+            "track_unknown_space": false,
+            "trinary_costmap": false,
+            "use_maximum": true
+          }
+        }
+      },
+      "path": "catkin_ws/src/unity_slam_example/config/move_base_predicted.yaml",
+      "sha256": "11df3ad65146533d845009ce86ee4a6addafc84b0af8066f5cd9e76aaca3ff9a"
+    },
+    "perception": {
+      "params": {
+        "camera_detector": {
+          "conf_threshold": 0.35,
+          "iou_threshold": 0.5,
+          "publish_annotated_image": true,
+          "threads": 4
+        },
+        "lidar_obstacles": {
+          "box_height": 0.5,
+          "breakpoint_angle_deg": 10.0,
+          "fixed_frame": "odom",
+          "max_extent": 3.0,
+          "max_misses": 3,
+          "min_points": 3,
+          "motion_margin": 0.15,
+          "motion_max_age": 1.0,
+          "motion_min_age": 0.4,
+          "motion_min_evidence": 3,
+          "motion_moved_fraction": 0.25,
+          "sigma": 0.03,
+          "static_scan_margin": 0.1,
+          "track_gate": 0.6
+        },
+        "obstacle_fusion": {
+          "iou_gate": 0.3,
+          "label_ttl": 1.0,
+          "robot_frame": "base_link"
+        },
+        "predicted_obstacles": {
+          "graded_max": 80,
+          "graded_min": 30,
+          "grid_size": 6.0,
+          "horizon": 2.0,
+          "keep_out": 0.45,
+          "lethal_horizon": 0.8,
+          "min_confidence": 0.3,
+          "min_speed": 0.15,
+          "obstacle_timeout": 0.5,
+          "padding": {
+            "person": 0.35
+          },
+          "resolution": 0.05,
+          "spacing": 0.025,
+          "step": 0.2
+        }
+      },
+      "path": "catkin_ws/src/unity_slam_example/config/perception.yaml",
+      "sha256": "22c55e8b42c858ae25890dc34e163a7e3fb2a334e0c6c4bd1a3027e4fcdccfe5"
+    },
+    "slam_toolbox": {
+      "params": {
+        "angle_variance_penalty": 1.0,
+        "base_frame": "base_footprint",
+        "ceres_dogleg_type": "TRADITIONAL_DOGLEG",
+        "ceres_linear_solver": "SPARSE_NORMAL_CHOLESKY",
+        "ceres_loss_function": "None",
+        "ceres_preconditioner": "SCHUR_JACOBI",
+        "ceres_trust_strategy": "LEVENBERG_MARQUARDT",
+        "coarse_angle_resolution": 0.0349,
+        "coarse_search_angle_offset": 0.349,
+        "correlation_search_space_dimension": 0.5,
+        "correlation_search_space_resolution": 0.01,
+        "correlation_search_space_smear_deviation": 0.1,
+        "debug_logging": false,
+        "distance_variance_penalty": 0.5,
+        "do_loop_closing": true,
+        "enable_interactive_mode": true,
+        "fine_search_angle_offset": 0.00349,
+        "link_match_minimum_response_fine": 0.1,
+        "link_scan_maximum_distance": 1.5,
+        "loop_match_maximum_variance_coarse": 3.0,
+        "loop_match_minimum_chain_size": 10,
+        "loop_match_minimum_response_coarse": 0.35,
+        "loop_match_minimum_response_fine": 0.45,
+        "loop_search_maximum_distance": 3.0,
+        "loop_search_space_dimension": 8.0,
+        "loop_search_space_resolution": 0.05,
+        "loop_search_space_smear_deviation": 0.03,
+        "map_frame": "map",
+        "map_update_interval": 5.0,
+        "max_laser_range": 20.0,
+        "minimum_angle_penalty": 0.9,
+        "minimum_distance_penalty": 0.5,
+        "minimum_time_interval": 0.5,
+        "minimum_travel_distance": 0.5,
+        "minimum_travel_heading": 0.5,
+        "mode": "mapping",
+        "odom_frame": "odom",
+        "resolution": 0.05,
+        "scan_buffer_maximum_scan_distance": 10,
+        "scan_buffer_size": 10,
+        "scan_topic": "/scan",
+        "solver_plugin": "solver_plugins::CeresSolver",
+        "stack_size_to_use": 40000000,
+        "tf_buffer_duration": 30.0,
+        "throttle_scans": 1,
+        "transform_publish_period": 0.02,
+        "transform_timeout": 0.2,
+        "use_response_expansion": true,
+        "use_scan_barycenter": true,
+        "use_scan_matching": true
+      },
+      "path": "catkin_ws/src/unity_slam_example/config/slam_toolbox.yaml",
+      "sha256": "fb2ec18f0ae5902f92d3d57b62ecf9a8c758f32c4a5d29c37e2e903b84c47eb0"
+    },
+    "stations": {
+      "params": {
+        "frame_id": "map",
+        "session_id": null,
+        "stations": {
+          "station_a": null,
+          "station_b": null,
+          "station_c": null,
+          "storage": null
+        }
+      },
+      "path": "catkin_ws/src/unity_slam_example/config/stations.yaml",
+      "sha256": "dbe058573536fa09f4a8c618f9e83abe76d3d97557a30cc2906a3e5c1a926b22"
+    }
+  },
+  "created_utc": "2026-12-14T18:59:49Z",
+  "environment": {
+    "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.29",
+    "python_version": "3.8.10",
+    "ros_distro": ""
+  },
+  "git": {
+    "branch": "integration/warehouse-delivery",
+    "commit": "91ae8120d1733c8e6c069200e8f3bbf7cd9cede8",
+    "dirty": true,
+    "dirty_files": [
+      "M catkin_ws/src/unity_slam_example/CMakeLists.txt",
+      "M catkin_ws/src/unity_slam_example/test/scenarios.py",
+      "M plan2.md",
+      "?? catkin_ws/src/unity_slam_example/config/learning.yaml",
+      "?? catkin_ws/src/unity_slam_example/nodes/experience_recorder",
+      "?? catkin_ws/src/unity_slam_example/unity_slam_example/experience_recorder.py",
+      "?? docs/cleanup-plan.md",
+      "?? learning/"
+    ],
+    "short_commit": "91ae812",
+    "starting_revision_expected": "88d91af"
+  },
+  "key_files": {
+    "UnityProject/Assets/Scripts/WarehouseMover.cs": "8d9ce5baa5a458af660ac8c37a8d0320a9689f43df637de83b18076b9864f515",
+    "catkin_ws/src/unity_slam_example/launch/unity_slam_example.launch": "4fccfb76b776d1cd3ae26ae8c285a316ef518790c9cbb2d8d64ab180f6084ad5",
+    "catkin_ws/src/unity_slam_example/test/busy_traffic.py": "dce3d267b030871b8d696968b6ee8ee68566d8415e7fa246780b329bf5e4e434",
+    "catkin_ws/src/unity_slam_example/test/scenarios.py": "8e7ecfe41930a12f66badb7129ffceb5ef6a4d3ef33ead665447e034f39e5cae",
+    "catkin_ws/src/unity_slam_example/test/unity_stall_monitor.py": "acd9b4a4d8d172b589969c283d813453e26abb6528815c747b9971a4b2ed2ab1",
+    "catkin_ws/src/unity_slam_example/unity_slam_example/avoidance_math.py": "353a1914392635a098705b3feec5e6e10142e3598430e10667303fdb23c1d776",
+    "catkin_ws/src/unity_slam_example/unity_slam_example/cmd_vel_guard.py": "749ed79ed00ae2d9da6251b8834a14d310549fa06b42a87d13ae8fe5643df687",
+    "catkin_ws/src/unity_slam_example/unity_slam_example/guard_math.py": "f400b4561f59bf1de2c352faad421dedf4d9f5a5836040f84f68f8d60ff7e83f",
+    "catkin_ws/src/unity_slam_example/unity_slam_example/predicted_obstacles.py": "908872c8561d1e43ab635df12b27ebb66c3fafb798817b1059a4ea9ba55e4078",
+    "catkin_ws/src/unity_slam_example/unity_slam_example/reverse_limit.py": "d6b2c28ed6c6b72fedd9a4d0fd65ff7e83e8b5edd20c213d3fc8eea2f4f35dfb",
+    "docs/delivery_requests.md": "e5d85ae4217cd04074a5048e79f6d7ad6e0bd8433eca32f3097addb9b7e394ea"
+  },
+  "launch": {
+    "args": {
+      "map_file": {
+        "default": "",
+        "doc": "Absolute path to saved map YAML. Empty starts live SLAM."
+      },
+      "params_file": {
+        "default": "$(find unity_slam_example)/config/move_base.yaml",
+        "doc": "move_base parameters for the Unity robot"
+      },
+      "perception": {
+        "default": "true",
+        "doc": "Camera + lidar obstacle detection (boxes, labels, confidence)"
+      },
+      "publish_sim_odom": {
+        "default": "true",
+        "doc": "Derive simulated odometry from Unity TF; disable if another node publishes /odom"
+      },
+      "rviz": {
+        "default": "true",
+        "doc": ""
+      },
+      "transfer_seconds": {
+        "default": "2.0",
+        "doc": ""
+      }
+    },
+    "command_path": [
+      "move_base",
+      "/cmd_vel_dwa",
+      "reverse_limit",
+      "/cmd_vel_nav",
+      "cmd_vel_guard",
+      "/cmd_vel"
+    ],
+    "command_path_preserved": true,
+    "nodes": {
+      "cmd_vel_guard": {
+        "params": {
+          "min_confidence": "0.3",
+          "min_points": "6",
+          "min_speed": "0.15",
+          "obstacle_timeout": "0.5",
+          "robot_radius": "0.25",
+          "simulation_time_step": "0.1",
+          "source_timeout": "1.0",
+          "time_before_collision": "1.2"
+        },
+        "pkg": "unity_slam_example",
+        "remaps": [],
+        "type": "cmd_vel_guard"
+      },
+      "delivery_controller": {
+        "params": {
+          "goal_timeout": "300.0",
+          "max_pending": "50",
+          "transfer_seconds": "$(arg transfer_seconds)"
+        },
+        "pkg": "unity_slam_example",
+        "remaps": [],
+        "type": "delivery_controller"
+      },
+      "move_base": {
+        "params": {},
+        "pkg": "move_base",
+        "remaps": [
+          {
+            "from": "cmd_vel",
+            "to": "cmd_vel_dwa"
+          }
+        ],
+        "type": "move_base"
+      },
+      "reverse_limit": {
+        "params": {
+          "budget": "0.15",
+          "turn_rate": "0.4"
+        },
+        "pkg": "unity_slam_example",
+        "remaps": [],
+        "type": "reverse_limit"
+      },
+      "teleop_assist": {
+        "params": {
+          "lookahead": "10.0",
+          "margin": "0.2",
+          "max_turn": "0.5",
+          "min_confidence": "0.3",
+          "min_speed": "0.15",
+          "obstacle_timeout": "0.5",
+          "robot_radius": "0.25"
+        },
+        "pkg": "unity_slam_example",
+        "remaps": [],
+        "type": "teleop_assist"
+      }
+    },
+    "overrides": {
+      "map_file": "",
+      "perception": true
+    },
+    "path": "catkin_ws/src/unity_slam_example/launch/unity_slam_example.launch",
+    "sha256": "4fccfb76b776d1cd3ae26ae8c285a316ef518790c9cbb2d8d64ab180f6084ad5"
+  },
+  "map": {
+    "map_file": "",
+    "map_file_sha256": "",
+    "mode": "known_empty_grid",
+    "scenario_default_grid": {
+      "frame_id": "map",
+      "height": 400,
+      "origin_xy": [
+        -10.0,
+        -10.0
+      ],
+      "resolution": 0.05,
+      "width": 600
+    }
+  },
+  "run_options": {
+    "parallel": 1,
+    "perception": true,
+    "rate": 1.0,
+    "scan_seed": 0,
+    "slam": false
+  },
+  "schema_version": "1.0"
+}

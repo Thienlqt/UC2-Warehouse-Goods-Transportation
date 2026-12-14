@@ -1,0 +1,31 @@
+# Learning navigation and experience recording defaults.
+# Baseline mode keeps Navfn + DWA + reverse_limit + cmd_vel_guard active unchanged.
+feature_schema_version: "1.0"
+navigation_mode: baseline
+
+rl_navigation:
+  enabled: false
+  deadline_ms: 75.0
+  max_vel_x: 0.20
+  min_vel_x: -0.05
+  max_vel_theta: 0.50
+
+experience_recorder:
+  decision_period_s: 0.1
+  stale_threshold_s: 0.25
+  pipeline_delay_max_s: 0.05
+  topics:
+    scan: /scan
+    odom: /odom
+    plan: /move_base/NavfnROS/plan
+    goal: /move_base_simple/goal
+    obstacles: /obstacles
+    cmd_vel_dwa: /cmd_vel_dwa
+    cmd_vel_rl: /cmd_vel_rl
+    cmd_vel_nav: /cmd_vel_nav
+    cmd_vel: /cmd_vel
+    move_base_result: /move_base/result
+
+models:
+  ppo_policy: ""
+  world_model: ""

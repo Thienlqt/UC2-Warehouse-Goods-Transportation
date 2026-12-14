@@ -1,0 +1,304 @@
+version: 1
+
+traffic_seed_partitions:
+  historical:
+    start: 0
+    end: 14
+    use: "Reproduce the published baseline and debug instrumentation"
+  train:
+    start: 100
+    end: 799
+    use: "PPO rollouts and model fitting"
+  validation:
+    start: 800
+    end: 899
+    use: "Select checkpoints, thresholds and reward weights"
+  test:
+    start: 900
+    end: 929
+    use: "One final paired comparison after models are frozen"
+
+# Fixed scenes such as cross need explicit changes to timing, speed or layout for distinct
+# examples across splits; changing the traffic seed alone does not vary scripted trajectories.
+fixed_scene_variants:
+  historical:
+    - parent_scenario_id: "hist_cross_baseline"
+      base_scene: "cross"
+      timing: {start_s: 4.0}
+      speed: {vx: 0.0, vy: 0.4}
+      layout: {goal: [8.0, 0.0], mover_origin: [4.0, -3.0], boxes: []}
+    - parent_scenario_id: "hist_cross_fast_baseline"
+      base_scene: "cross_fast"
+      timing: {start_s: 6.0}
+      speed: {vx: 0.0, vy: 0.8}
+      layout: {goal: [8.0, 0.0], mover_origin: [4.0, -3.0], boxes: []}
+    - parent_scenario_id: "hist_headon_baseline"
+      base_scene: "headon"
+      timing: {start_s: 0.0}
+      speed: {vx: -0.3, vy: 0.0}
+      layout: {goal: [8.0, 0.0], mover_origin: [9.0, 0.1], aisle_half_width: 1.5}
+    - parent_scenario_id: "hist_aisle_narrow_baseline"
+      base_scene: "aisle_narrow"
+      timing: {start_s: 0.0}
+      speed: {vx: 0.0, vy: 0.0}
+      layout: {goal: [7.0, 0.0], box_center: [3.5, 0.3], aisle_half_width: 1.2}
+    - parent_scenario_id: "hist_open_box_baseline"
+      base_scene: "open_box"
+      timing: {start_s: 0.0}
+      speed: {vx: 0.0, vy: 0.0}
+      layout: {goal: [7.0, 0.0], box_center: [3.5, 0.0]}
+    - parent_scenario_id: "hist_rack_end_baseline"
+      base_scene: "rack_end"
+      timing: {start_s: 0.0}
+      speed: {vx: 0.0, vy: 0.0}
+      layout: {goal: [4.2, 0.5], rack_center: [2.6, 1.0]}
+    - parent_scenario_id: "hist_shelf_end_baseline"
+      base_scene: "shelf_end"
+      timing: {start_s: 0.0}
+      speed: {vx: 0.0, vy: 0.0}
+      layout: {goal: [4.2, 0.5], shelf_center: [2.5, 1.0]}
+    - parent_scenario_id: "hist_post_baseline"
+      base_scene: "post"
+      timing: {start_s: 0.0}
+      speed: {vx: 0.0, vy: 0.0}
+      layout: {goal: [7.0, 0.0], post_center: [3.5, 0.3]}
+    - parent_scenario_id: "hist_aisle_tight_baseline"
+      base_scene: "aisle_tight"
+      timing: {start_s: 0.0}
+      speed: {vx: 0.0, vy: 0.0}
+      layout: {goal: [7.0, 0.0], box_center: [3.5, 0.0], aisle_half_width: 1.0}
+    - parent_scenario_id: "hist_overtaken_baseline"
+      base_scene: "overtaken"
+      timing: {start_s: 2.0}
+      speed: {vx: 0.5, vy: 0.0}
+      layout: {goal: [8.0, 0.0], mover_origin: [-2.0, 0.0], aisle_half_width: 1.5}
+    - parent_scenario_id: "hist_sweeper_baseline"
+      base_scene: "sweeper"
+      timing: {start_s: 5.0}
+      speed: {vx: 0.0, vy: 0.5}
+      layout: {goal: [8.0, 0.0], mover_origin: [4.0, -1.2], aisle_half_width: 1.5}
+    - parent_scenario_id: "hist_goal_at_box_baseline"
+      base_scene: "goal_at_box"
+      timing: {start_s: 0.0}
+      speed: {vx: 0.0, vy: 0.0}
+      layout: {goal: [3.6, 0.0], box_center: [4.0, 0.0]}
+
+  train:
+    - parent_scenario_id: "train_cross_early_neg"
+      base_scene: "cross"
+      timing: {start_s: 2.5}
+      speed: {vx: 0.0, vy: 0.45}
+      layout: {goal: [8.0, 0.0], mover_origin: [3.6, -2.8], boxes: []}
+    - parent_scenario_id: "train_cross_top_entry"
+      base_scene: "cross"
+      timing: {start_s: 5.0}
+      speed: {vx: 0.0, vy: -0.5}
+      layout: {goal: [8.5, 0.0], mover_origin: [4.5, 3.0], boxes: []}
+    - parent_scenario_id: "train_cross_fast_v1"
+      base_scene: "cross_fast"
+      timing: {start_s: 4.5}
+      speed: {vx: 0.0, vy: 0.75}
+      layout: {goal: [8.2, 0.0], mover_origin: [3.8, -3.2], boxes: []}
+    - parent_scenario_id: "train_headon_offset_left"
+      base_scene: "headon"
+      timing: {start_s: 0.5}
+      speed: {vx: -0.35, vy: 0.0}
+      layout: {goal: [8.0, 0.0], mover_origin: [8.5, -0.2], aisle_half_width: 1.5}
+    - parent_scenario_id: "train_aisle_narrow_mirrored"
+      base_scene: "aisle_narrow"
+      timing: {start_s: 0.0}
+      speed: {vx: 0.0, vy: 0.0}
+      layout: {goal: [7.2, 0.0], box_center: [3.8, -0.3], aisle_half_width: 1.2}
+    - parent_scenario_id: "train_open_box_shifted"
+      base_scene: "open_box"
+      timing: {start_s: 0.0}
+      speed: {vx: 0.0, vy: 0.0}
+      layout: {goal: [7.5, 0.2], box_center: [3.8, -0.1]}
+    - parent_scenario_id: "train_rack_end_left"
+      base_scene: "rack_end"
+      timing: {start_s: 0.0}
+      speed: {vx: 0.0, vy: 0.0}
+      layout: {goal: [4.5, -0.6], rack_center: [2.8, -1.0]}
+    - parent_scenario_id: "train_shelf_end_deep"
+      base_scene: "shelf_end"
+      timing: {start_s: 0.0}
+      speed: {vx: 0.0, vy: 0.0}
+      layout: {goal: [4.6, 0.7], shelf_center: [2.7, 1.1]}
+    - parent_scenario_id: "train_post_left"
+      base_scene: "post"
+      timing: {start_s: 0.0}
+      speed: {vx: 0.0, vy: 0.0}
+      layout: {goal: [7.0, 0.0], post_center: [3.7, -0.25]}
+    - parent_scenario_id: "train_aisle_tight_shifted"
+      base_scene: "aisle_tight"
+      timing: {start_s: 0.0}
+      speed: {vx: 0.0, vy: 0.0}
+      layout: {goal: [7.0, 0.0], box_center: [3.9, 0.05], aisle_half_width: 1.0}
+    - parent_scenario_id: "train_overtaken_slower"
+      base_scene: "overtaken"
+      timing: {start_s: 1.5}
+      speed: {vx: 0.45, vy: 0.0}
+      layout: {goal: [8.0, 0.0], mover_origin: [-2.2, 0.1], aisle_half_width: 1.5}
+    - parent_scenario_id: "train_sweeper_shifted"
+      base_scene: "sweeper"
+      timing: {start_s: 3.5}
+      speed: {vx: 0.0, vy: 0.45}
+      layout: {goal: [8.0, 0.0], mover_origin: [4.4, -1.2], aisle_half_width: 1.5}
+    - parent_scenario_id: "train_goal_at_box_shifted"
+      base_scene: "goal_at_box"
+      timing: {start_s: 0.0}
+      speed: {vx: 0.0, vy: 0.0}
+      layout: {goal: [4.1, 0.0], box_center: [4.5, 0.0]}
+
+  validation:
+    - parent_scenario_id: "val_cross_mid"
+      base_scene: "cross"
+      timing: {start_s: 3.2}
+      speed: {vx: 0.0, vy: 0.42}
+      layout: {goal: [8.0, 0.0], mover_origin: [4.2, -2.9], boxes: []}
+    - parent_scenario_id: "val_cross_fast_neg"
+      base_scene: "cross_fast"
+      timing: {start_s: 5.5}
+      speed: {vx: 0.0, vy: -0.82}
+      layout: {goal: [8.0, 0.0], mover_origin: [4.3, 3.1], boxes: []}
+    - parent_scenario_id: "val_headon_late"
+      base_scene: "headon"
+      timing: {start_s: 1.0}
+      speed: {vx: -0.32, vy: 0.0}
+      layout: {goal: [8.0, 0.0], mover_origin: [9.2, 0.15], aisle_half_width: 1.5}
+    - parent_scenario_id: "val_aisle_narrow_near"
+      base_scene: "aisle_narrow"
+      timing: {start_s: 0.0}
+      speed: {vx: 0.0, vy: 0.0}
+      layout: {goal: [7.0, 0.0], box_center: [3.2, 0.25], aisle_half_width: 1.2}
+    - parent_scenario_id: "val_open_box_far"
+      base_scene: "open_box"
+      timing: {start_s: 0.0}
+      speed: {vx: 0.0, vy: 0.0}
+      layout: {goal: [7.2, -0.2], box_center: [4.1, 0.1]}
+    - parent_scenario_id: "val_rack_end_wide"
+      base_scene: "rack_end"
+      timing: {start_s: 0.0}
+      speed: {vx: 0.0, vy: 0.0}
+      layout: {goal: [4.4, 0.6], rack_center: [2.4, 1.1]}
+    - parent_scenario_id: "val_shelf_end_wide"
+      base_scene: "shelf_end"
+      timing: {start_s: 0.0}
+      speed: {vx: 0.0, vy: 0.0}
+      layout: {goal: [4.4, -0.5], shelf_center: [2.4, -1.0]}
+    - parent_scenario_id: "val_post_right"
+      base_scene: "post"
+      timing: {start_s: 0.0}
+      speed: {vx: 0.0, vy: 0.0}
+      layout: {goal: [7.0, 0.0], post_center: [3.2, 0.28]}
+    - parent_scenario_id: "val_aisle_tight_near"
+      base_scene: "aisle_tight"
+      timing: {start_s: 0.0}
+      speed: {vx: 0.0, vy: 0.0}
+      layout: {goal: [7.0, 0.0], box_center: [3.1, -0.05], aisle_half_width: 1.0}
+    - parent_scenario_id: "val_overtaken_fast"
+      base_scene: "overtaken"
+      timing: {start_s: 2.5}
+      speed: {vx: 0.55, vy: 0.0}
+      layout: {goal: [8.0, 0.0], mover_origin: [-2.4, -0.1], aisle_half_width: 1.5}
+    - parent_scenario_id: "val_sweeper_fast"
+      base_scene: "sweeper"
+      timing: {start_s: 4.2}
+      speed: {vx: 0.0, vy: 0.55}
+      layout: {goal: [8.0, 0.0], mover_origin: [3.8, -1.2], aisle_half_width: 1.5}
+    - parent_scenario_id: "val_goal_at_box_near"
+      base_scene: "goal_at_box"
+      timing: {start_s: 0.0}
+      speed: {vx: 0.0, vy: 0.0}
+      layout: {goal: [3.1, 0.0], box_center: [3.5, 0.0]}
+
+  test:
+    - parent_scenario_id: "test_cross_heldout"
+      base_scene: "cross"
+      timing: {start_s: 4.8}
+      speed: {vx: 0.0, vy: -0.44}
+      layout: {goal: [8.0, 0.0], mover_origin: [4.6, 3.2], boxes: []}
+    - parent_scenario_id: "test_cross_fast_heldout"
+      base_scene: "cross_fast"
+      timing: {start_s: 6.4}
+      speed: {vx: 0.0, vy: 0.85}
+      layout: {goal: [8.0, 0.0], mover_origin: [4.6, -3.1], boxes: []}
+    - parent_scenario_id: "test_headon_heldout"
+      base_scene: "headon"
+      timing: {start_s: 0.8}
+      speed: {vx: -0.34, vy: 0.0}
+      layout: {goal: [8.0, 0.0], mover_origin: [9.4, -0.15], aisle_half_width: 1.5}
+    - parent_scenario_id: "test_aisle_narrow_heldout"
+      base_scene: "aisle_narrow"
+      timing: {start_s: 0.0}
+      speed: {vx: 0.0, vy: 0.0}
+      layout: {goal: [7.0, 0.0], box_center: [4.2, -0.25], aisle_half_width: 1.2}
+    - parent_scenario_id: "test_open_box_heldout"
+      base_scene: "open_box"
+      timing: {start_s: 0.0}
+      speed: {vx: 0.0, vy: 0.0}
+      layout: {goal: [7.0, 0.0], box_center: [4.3, -0.15]}
+    - parent_scenario_id: "test_rack_end_heldout"
+      base_scene: "rack_end"
+      timing: {start_s: 0.0}
+      speed: {vx: 0.0, vy: 0.0}
+      layout: {goal: [4.7, 0.5], rack_center: [2.9, 1.0]}
+    - parent_scenario_id: "test_shelf_end_heldout"
+      base_scene: "shelf_end"
+      timing: {start_s: 0.0}
+      speed: {vx: 0.0, vy: 0.0}
+      layout: {goal: [4.7, 0.5], shelf_center: [2.9, 1.0]}
+    - parent_scenario_id: "test_post_heldout"
+      base_scene: "post"
+      timing: {start_s: 0.0}
+      speed: {vx: 0.0, vy: 0.0}
+      layout: {goal: [7.0, 0.0], post_center: [4.0, -0.3]}
+    - parent_scenario_id: "test_aisle_tight_heldout"
+      base_scene: "aisle_tight"
+      timing: {start_s: 0.0}
+      speed: {vx: 0.0, vy: 0.0}
+      layout: {goal: [7.0, 0.0], box_center: [4.1, 0.0], aisle_half_width: 1.0}
+    - parent_scenario_id: "test_overtaken_heldout"
+      base_scene: "overtaken"
+      timing: {start_s: 3.0}
+      speed: {vx: 0.52, vy: 0.0}
+      layout: {goal: [8.0, 0.0], mover_origin: [-2.5, 0.0], aisle_half_width: 1.5}
+    - parent_scenario_id: "test_sweeper_heldout"
+      base_scene: "sweeper"
+      timing: {start_s: 5.5}
+      speed: {vx: 0.0, vy: 0.52}
+      layout: {goal: [8.0, 0.0], mover_origin: [4.7, -1.2], aisle_half_width: 1.5}
+    - parent_scenario_id: "test_goal_at_box_heldout"
+      base_scene: "goal_at_box"
+      timing: {start_s: 0.0}
+      speed: {vx: 0.0, vy: 0.0}
+      layout: {goal: [4.6, 0.0], box_center: [5.0, 0.0]}
+
+generalization_reserved:
+  unseen_aisle_geometry:
+    parent_scenario_id: "gen_aisle_offset_t_chicane"
+    split: "test"
+    description: "Asymmetric offset T-junction / staggered-bay aisle layout distinct from the symmetric 3x3 busy grid"
+    goal: [14.5, 2.5]
+    aisle_nodes: [[0.0, 0.0], [5.5, 0.0], [5.5, 3.0], [10.5, 3.0], [10.5, -2.0], [14.5, 2.5]]
+    # Boxes: (cx, cy, hx, hy)
+    boxes:
+      - [2.5, 2.2, 2.5, 0.6]
+      - [2.5, -2.2, 2.5, 0.6]
+      - [8.0, -1.2, 1.4, 1.8]
+      - [8.0, 5.2, 2.0, 0.7]
+      - [12.8, 0.2, 1.2, 1.4]
+      - [7.0, -4.5, 8.0, 0.05]
+      - [7.0, 6.2, 8.0, 0.05]
+      - [-1.2, 0.8, 0.05, 5.4]
+      - [16.2, 0.8, 0.05, 5.4]
+  unseen_cart_behavior:
+    parent_scenario_id: "gen_cart_burst_stop_yield"
+    split: "test"
+    description: "Reserved held-out cart dynamics with burst speeds, abrupt mid-aisle stops, shorter patience, and wider berth"
+    speed_range: [0.4, 1.1]
+    stops_per_minute: 3.0
+    stop_seconds: 2.0
+    patience_s: 3.0
+    berth_m: 0.45
+    unexpected_mid_aisle_braking: true

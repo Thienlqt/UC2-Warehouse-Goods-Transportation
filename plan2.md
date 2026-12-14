@@ -1,29 +1,41 @@
-# UC2 warehouse navigation with reinforcement learning and a world model
+# UC2 warehouse navigation with full RL control and a world model
 
-Train the robot to slow down for a crossing cart and resume when the aisle clears. Start
-with a reinforcement learning (RL) policy using Proximal Policy Optimization (PPO). Then
-test whether a world model improves those decisions by predicting how traffic responds
-to different speeds.
+Give the robot a destination pose. At 10 Hz, a goal-conditioned reinforcement learning
+(RL) policy chooses linear velocity and angular velocity together. It learns which aisle
+to take, when to yield, how to pass, when to back out of a blocked aisle and how to stop
+at the requested position and heading. Train the first policy with Proximal Policy
+Optimization (PPO). Then teach a second policy to use a world model's forecasts.
 
-This simulation-only extension to [the original plan](plan.md) has 34 steps. Mark each
-checkbox when you can reproduce the result. Model sizes, training budgets and acceptance
-thresholds are starting points. The new training tools and launch options are planned work.
+**Control boundary.** The delivery controller assigns pickup, dropoff and home goals.
+SLAM or AMCL supplies localization. The policy sees the goal, map and sensors and owns
+all autonomous driving decisions. Unity converts the commanded twist into wheel motion.
+Manual takeover, cancellation, timeouts, physical limits and the independent velocity
+guard can interrupt or limit motion. Count every intervention in the results.
+
+**Proof of full control.** Run a complete delivery with Navfn, DWA and the scripted
+reverse-to-turn behavior disabled. Block the preferred aisle after departure. Save a
+replay showing the policy choosing another route, steering, stopping and aligning at the
+station. Run a second case where backing out is the only way to continue.
+
+This simulation-only extension to [the original plan](plan.md) has 34 steps. Steps 1–4
+record the classical baseline. Continue with step 5. The proposed model sizes, training
+budgets and acceptance thresholds are starting points.
 
 | Steps | Task | Result |
 |---|---|---|
 | 1–4 | [Baseline and data](#baseline-and-data) | A reproducible reference run and a replayable episode |
 | 5–7 | [Headless setup](#headless-setup) | One training package for Colab, Kaggle and local runs |
 | 8–13 | [Warehouse simulator](#warehouse-simulator) | A seeded Gymnasium environment that runs without graphics |
-| 14–17 | [PPO training](#ppo-training) | A frozen speed policy and validation results |
+| 14–17 | [PPO training](#ppo-training) | A frozen navigation policy and validation results |
 | 18–20 | [Local policy validation](#local-policy-validation) | A tested ROS integration and a Unity comparison |
 | 21–26 | [World model](#world-model) | A measured forecast of how traffic responds to different actions |
-| 27–30 | [Planning and headless verification](#planning-and-headless-verification) | A planner that can rank choices and recover from errors |
+| 27–30 | [Planning and headless verification](#planning-and-headless-verification) | A policy that uses forecasts to choose both velocities |
 | 31–34 | [Final comparison](#final-comparison) | A reproducible result and a documented controller choice |
 
 **Headless runs on Colab and Kaggle.** Both hosts must support the complete learning
 pipeline from seeded simulation through training, planning, evaluation and export.
 Start with steps 2–3 for the data format and splits, then 5–12 and 14–17 for PPO.
-Continue with steps 21–29 for the world model and planning. Use the Python simulator
+Use step 18 for CPU export. Continue with steps 21–29 for the world model and planning. Use the Python simulator
 throughout. Run ROS and Unity checks separately on a local machine before making claims
 about the real navigation stack.
 
@@ -33,7 +45,7 @@ about the real navigation stack.
 
 The starting point is repository revision `88d91af`. Pin the actual revision used in each run.
 
-| Existing component | What to preserve or reuse |
+| Existing component | Role in the baseline |
 |---|---|
 | [Navigation launch](catkin_ws/src/unity_slam_example/launch/unity_slam_example.launch) and [planner configuration](catkin_ws/src/unity_slam_example/config/move_base.yaml) | SLAM or saved map with AMCL, Navfn route, Dynamic Window Approach (DWA) at 10 Hz, reverse limiter and final velocity guard |
 | [Perception settings](catkin_ws/src/unity_slam_example/config/perception.yaml) and [predictor](catkin_ws/src/unity_slam_example/unity_slam_example/predicted_obstacles.py) | Fused tracks, constant-velocity forecasts every 0.2 s for 2 s and a 6 × 6 m local grid |
@@ -44,7 +56,7 @@ The starting point is repository revision `88d91af`. Pin the actual revision use
 Save the launch arguments, map, perception settings and planner parameters in a run manifest.
 Keep the original command path available throughout the project.
 
-- [ ] **Check** — The manifest identifies the exact code and settings used for a baseline run.
+- [x] **Check** — The manifest identifies the exact code and settings used for a baseline run.
 
 ### Step 2. Set aside the evaluation scenarios
 
@@ -62,7 +74,7 @@ Also reserve a new aisle geometry and a different cart behavior for generalizati
 Fixed scenes such as `cross` need explicit changes to timing, speed or layout for distinct
 examples. Changing the traffic seed alone does not vary their scripted trajectories.
 
-- [ ] **Check** — A split test confirms that no seed or parent scenario appears in more than one partition.
+- [x] **Check** — A split test confirms that no seed or parent scenario appears in more than one partition.
 
 ### Step 3. Log one complete episode
 
@@ -75,14 +87,14 @@ ID in the controller diagnostics. Mark ambiguous matches and exclude them from a
 |---|---|
 | Episode | ID, parent scenario ID, split, scene, seed, map, source simulator, software revision, model hashes |
 | Observation | Scan, odometry, TF, route, goal, tracked boxes and IDs, normalized features, observation timestamp |
-| Command stages | DWA proposal, chosen speed fraction, proposed twist, reverse-limited twist, guarded `/cmd_vel`, measured next velocity |
+| Command stages | Baseline DWA proposal, reverse-limited twist, guarded `/cmd_vel`, measured next velocity |
 | Outcome | Progress, reward components, clearance, contact, traffic wait, stall, recovery, goal result, terminal reason |
 | Training labels | Simulator poses, actor IDs, actor extents, contact events and future states in a separate label stream |
 
 Implement the recorder in Python with a local ROS adapter. Leave fields for unavailable
 models empty. Use a short scripted episode to test the format before collecting more data.
 
-- [ ] **Check** — Replay one episode in timestamp order and trace a command from proposal to measured motion.
+- [x] **Check** — Replay one episode in timestamp order and trace a command from proposal to measured motion.
 
 ### Step 4. Run the local ROS benchmark
 
@@ -113,13 +125,17 @@ reached the goal in 15/15 `busy` runs, averaging 119 s. Four had a non-traffic s
 The closest cart clearance was 0.19 m. The `overtaken` and `sweeper` stress cases still had
 contact. Unity confirmation was pending. Record any differences in the new runs.
 
-**Scope limit.** Speed control can change when the robot reaches an intersection. It cannot
-steer out of a cart's way, move when DWA commands zero, or repair a lost global route.
-Classify baseline stalls by cause using the command log. If DWA already commands zero throughout most
-stalls, prioritize earlier yielding and measure guard interventions as a secondary outcome.
-Keep localization failures and the two contact stress cases visible in the report.
+Use the recorded DWA stops, reversing and guard interventions to locate difficult
+situations. Evaluate whether RL can take a different path or back out sooner. Retain
+localization failures and contact cases in the report. Measure the full policy against
+this baseline using the same goals, initial conditions and command limits.
 
-- [ ] **Check** — Save per-run results and identify examples of a traffic wait, a DWA stop and a guard intervention.
+The completed Step 4 runs used the baseline configuration at 1× simulation speed.
+The saved results include the known-map and live SLAM trial records, with local log
+paths omitted. The manifest identifies the working tree used for the runs.
+[Benchmark report](learning/results/baseline/benchmark_report.md) · [Run manifest](learning/results/baseline/run_manifest.json)
+
+- [x] **Check** — Save per-run results and identify examples of a traffic wait, a DWA stop and a guard intervention.
 
 ## Headless setup
 
@@ -137,8 +153,8 @@ configuration reader that prints the resolved seed, device, input folder and out
 
 ### Step 6. Configure the training devices
 
-Start PPO on the CPU of the selected host. Benchmark an accelerator for world model
-training. Use the same scripts on Colab, Kaggle, an RTX 3050 or an Apple Silicon Mac.
+Start the vector-only pilot on CPU. Benchmark the map encoder and world model on CPU
+and any available accelerator. Use the same scripts on Colab, Kaggle, an RTX 3050 or an Apple Silicon Mac.
 Keep the final ROS and Unity comparison local.
 
 | Platform | First workload to try | Practical setup |
@@ -172,7 +188,8 @@ project, ROS build folders, credentials, detector weights and raw camera recordi
 
 Both notebooks must run from top to bottom after inputs and any storage permissions are
 configured. All stages use the same standalone Python simulator. The default run generates
-its own episodes, routes, synthetic LiDAR, noisy tracks and labels from a seed. Local ROS
+its own layouts, destination poses, synthetic LiDAR, noisy tracks and labels from a seed.
+Local ROS
 recordings are optional calibration data. Bundle a reference controller and small regression
 fixtures with the code. Label the hosted baseline **Python approximation** in every report.
 Only the local ROS benchmark can claim a comparison with the actual DWA implementation.
@@ -226,116 +243,156 @@ Reset positions, velocities, actor histories and random generators between episo
 
 - [ ] **Check** — Replaying a seed and a fixed action sequence reproduces poses, scan values and contact events.
 
-### Step 9. Generate a nominal navigation command
+### Step 9. Build goal and map inputs
 
-Generate a grid route with A* on the static layout. Sample
-velocity pairs within the robot limits and score their two-second arcs for path error,
-goal progress and clearance against synthetic scans and predicted tracks. Return zero
-if no arc is feasible. Recompute after each intervention. This controller must work with
-no recordings. When available, use local DWA examples to calibrate its parameters.
+1. Sample a start pose and a destination with a required final yaw. Include goals behind
+   the robot and on the other side of shelving. Reserve blocked goals for failure tests.
+2. Build the observable occupancy grid from a saved map or scans and pose estimates.
+   Provide the same information in Python and ROS. In the current scenario runner the
+   default map starts empty. Add a scan-built occupancy layer for that mode and test it
+   with all controllers. Keep the original empty-grid benchmark available.
+3. Supply a whole-warehouse map plus recent visits so the policy can choose between
+   distant aisles and recognize loops. Let the policy discover detours from experience.
+4. Keep the existing Navfn/DWA stack as the ROS benchmark. For a hosted reference run,
+   use A* and a simple velocity sampler and label it **Python approximation**. Isolate
+   reference routes and commands from the policy input and action path.
 
-Use the name **Python approximation** in hosted results. Save the sampled commands for
-comparison with the local ROS planner.
+- [ ] **Check** — A policy episode starts with only a map, sensors and a destination. Disabling the reference controller leaves its observations identical for a fixed recorded state.
 
-- [ ] **Check** — On a clear route the robot moves forward. With every arc blocked it requests zero velocity.
+### Step 10. Control translation and rotation directly
 
-### Step 10. Implement the five speed choices
+Use a continuous Gymnasium action space `Box(-1, 1, shape=(2,), dtype=float32)`.
+Each action controls one 0.1 s interval. Start with the project's current navigation
+bounds so the comparison uses the same speed envelope.
 
-Use a categorical policy with fractions `[0, 0.25, 0.5, 0.75, 1]`. For positive DWA
-translation, multiply both forward and angular velocities by the selected fraction.
-Pass stops, reversing and in-place turns through unchanged. The first policy cannot increase
-DWA's speed. Check very slow commands on Unity's wheels for unintended stalls.
+```python
+drive, turn = np.clip(action, -1.0, 1.0)
+v = drive * (0.20 if drive >= 0 else 0.05)  # m/s
+w = turn * 0.50                              # rad/s, positive left in ROS
+```
 
-Match the [reverse budget](catkin_ws/src/unity_slam_example/unity_slam_example/reverse_limit.py)
-and [guard calculations](catkin_ws/src/unity_slam_example/unity_slam_example/guard_math.py).
-Pass the configured 0.25 m radius explicitly. Test the same fixtures in Python and ROS.
+| Action | Requested motion |
+|---|---|
+| `[1, 0]` | Drive straight at 0.20 m/s |
+| `[0.5, 0.6]` | Curve left at 0.10 m/s and 0.30 rad/s |
+| `[0, -1]` | Rotate right in place |
+| `[-1, 0.4]` | Reverse at 0.05 m/s while turning left |
+| `[0, 0]` | Stop |
 
-- [ ] **Check** — Tests cover all five fractions, an in-place turn, a reverse command and a guard stop.
+Reject nonfinite output before scaling. Apply identical actuator bounds and motor lag
+in training and deployment. Reuse the [guard calculations](catkin_ws/src/unity_slam_example/unity_slam_example/guard_math.py)
+with the configured 0.25 m radius, full scan and moving tracks. The policy decides how
+far to reverse and when to turn. Use the existing 0.15 m reverse-to-turn rule only in
+the classical baseline. Keep manual cancellation and a stop watchdog active.
+
+Record raw actions, scaled requests, guarded commands and measured motion separately.
+Use the sampled policy action for the PPO update and calculate reward from the outcome.
+
+- [ ] **Check** — Test both turn signs, combined forward and reverse arcs, reversing beyond 0.15 m in clear space, exact zero, clipping, invalid outputs and a guard stop.
 
 ### Step 11. Build the observation vector
 
-Use one finite FP32 vector per decision. Use metres, seconds and radians. Transform positions
-to `base_link` at decision time, rotate obstacle velocities from `odom` into the same axes
-and preserve the robot's own velocity separately.
+Create a shared, versioned encoder for the Python simulator, recorder and ROS inference.
+At each decision express positions in `base_link`, rotate track velocities from `odom`
+into those axes and wrap the goal heading error. Use metres, seconds and radians.
 
-| Features | Count | Encoding |
+| Vector feature | Count | Encoding |
 |---|---:|---|
-| LiDAR | 72 | Minimum valid range per 5° sector from the forward axis, clipped at 6 m and divided by 6. Treat positive infinity as no hit. Reject unusable scans. |
+| LiDAR | 72 | Minimum valid range per 5° sector, clipped at 6 m and divided by 6. Treat positive infinity as no hit. Reject unusable scans. |
 | Measured motion | 2 | Linear and angular velocity from `/odom` |
-| Route | 2 | Distance and bearing to a waypoint 1 m ahead along `/move_base/NavfnROS/plan`, or its end if closer |
-| DWA proposal | 2 | Current linear and angular command |
-| Nearby actors | 48 | Six slots with x, y, vx, vy, length, width, confidence and validity. Sort by distance with track ID as tie-breaker. Pad missing slots with zeros. |
-| Previous command | 2 | Last guarded linear and angular command, zero at reset |
-| **Total** | **128** | Save feature ordering, clipping, units and normalization with the model |
+| Goal pose | 4 | Relative x and y, sine and cosine of goal yaw error |
+| Nearby actors | 48 | Six slots with x, y, vx, vy, length, width, confidence and validity. Sort by distance with track ID as tie-breaker. Zero-pad missing slots. |
+| Previous command | 2 | Last guarded linear and angular velocity, zero at reset |
+| **Total per frame** | **128** | Fit normalization on training episodes only. |
 
-Use the existing `tracks_from_detections` conversion because velocity is encoded in the
-hypothesis pose. Preserve the original detection IDs alongside the features. Fit any learned
-normalization on training episodes only. Test left/right orientation, angle wrapping, scan
-offset, missing tracks, stale transforms and values near the clipping bounds.
+For full navigation, stack four recent vectors and add a `uint8[4,64,64]`
+map tensor. Use occupancy, unknown space, goal location and recent robot visits as
+channels. Align the map with robot heading, cover the whole layout with a fixed metric
+extent per experiment, and use conservative downsampling so thin walls survive.
+Keep the robot centered and select the extent to include every goal from every start.
+Keep full-resolution LiDAR for the guard. Clear visit and frame history on reset.
+Keep simulator-only poses, future states and computed paths out of the encoder.
 
-- [ ] **Check** — Every accepted sample has 128 finite FP32 values. Changing hidden simulator labels leaves the input unchanged.
+**Recording migration.** The local recorder currently writes 80 values and separate
+tracked boxes. Keep the baseline reader, add a new schema version and use
+`tracks_from_detections` plus timestamped transforms. Store goal yaw, map updates and
+the raw sensors needed to rebuild observations. Reconstruct old examples only when the
+required inputs exist. Mark incomplete records as baseline-only. Update the recorder,
+replay checks and manifest to accept RL commands with absent DWA and Navfn messages.
+
+- [ ] **Check** — The same fixture produces matching vectors and maps in Python and ROS. Test goal rotation, track loss, legacy replay and missing transforms. Changing privileged labels leaves the input unchanged.
 
 ### Step 12. Implement rewards and episode endings
 
-Start with these reward terms. Save the individual terms so a high score can be explained.
+Reward reaching the commanded pose safely. Use the following initial terms and log each
+one independently. Include recovery cases where the shortest successful maneuver starts
+with reversing or moving away from the goal.
 
 | Term | Initial reward |
 |---|---:|
-| Reach the correct goal once | +100 |
-| Contact, including dynamic actors | −100 |
-| Signed progress along the route in metres | +10 × progress |
-| Elapsed simulation time | −0.1 × seconds |
+| Arrive at the correct pose and settle, once | +100 |
+| Contact with a shelf, wall or moving actor | −100 |
+| Progress toward the goal over traversable floor | +10 × decrease in remaining metres |
+| Final alignment inside the position tolerance | +2 × decrease in absolute yaw error in radians |
+| Time elapsed | −0.1 × seconds |
 | Body clearance below 0.20 m | −0.5 × seconds × fraction of margin lost |
-| Non-traffic stall | −1 × stalled seconds |
-| Abrupt change of speed fraction while controlling | −0.05 × absolute change |
+| Sustained lack of progress with a clear route | −1 × stalled seconds |
+| Abrupt command change | −0.05 × sum of absolute changes in normalized actions |
+| Guard intervention | −0.2 × seconds under intervention |
 
-Calculate progress on the same route segment for both endpoints of a step. Reset the
-reference after replanning to prevent artificial reward. Apply the existing traffic-wait
-rule and first/final turn exclusions to the stall term. Check for stopping forever, creeping,
-oscillation and reliance on repeated guard stops. Report timeouts separately from success.
+1. For training rewards, compute a distance field on the static floor with the robot
+   footprint inflated. Sample it before and after each step. Keep this training signal
+   private to the reward calculation. Skip the term if either distance is undefined.
+2. Use the same arrival rule for the RL environment and ROS action server. Start with
+   position error ≤0.25 m, absolute yaw error ≤0.25 rad and measured linear and angular
+   speeds ≤0.02 m/s and ≤0.02 rad/s respectively for three consecutive decisions.
+   Apply a small symmetric deadband near zero if needed and include it in the export.
+3. Exempt traffic waits, deliberate turns and final alignment from the stall penalty.
+   Track repeated visits and excessive rotation to catch spinning and oscillation.
+   Test that a successful detour beats waiting forever.
+4. Terminate on contact or successful arrival, giving contact priority. Truncate on an
+   external time limit and preserve the last observation for bootstrapping. Record
+   canceled goals and simulator faults separately. See [Gymnasium time limits](https://gymnasium.farama.org/tutorials/gymnasium_basics/handling_time_limits/).
 
-Terminate on goal or contact, record which occurred and prioritize
-contact on simultaneous events. Truncate at the external scene time limit, preserving
-the final observation for bootstrapping. Track cancellations, stale inputs and simulator
-faults separately. See [Gymnasium time limits](https://gymnasium.farama.org/tutorials/gymnasium_basics/handling_time_limits/).
-
-- [ ] **Check** — Tests distinguish a valid wait from a stall, contact from arrival and an external timeout from termination.
+- [ ] **Check** — Test arrival at the wrong yaw, driving through the goal, collision at arrival, justified waiting, reversing out of a dead end and timeouts.
 
 ### Step 13. Check simulator behavior against ROS
 
-Compare forward, reverse, turn and stop frequencies, speed errors,
-route completion and stop locations on validation scenes. Start with a target of at
-least 90% agreement on stop versus forward decisions on matched samples. Report the
-confusion matrix, especially rare stops. If the mismatch is large, narrow the pilot to
-crossings and collect fresh on-policy rollouts locally with real DWA before promotion.
+Replay the same requested twists from known starting poses in the Python environment and
+Unity through the ROS guard. Use straight, curved, reverse, in-place and braking segments.
+Compare measured velocity, yaw, displacement, stopping distance, scan alignment, command
+delay and guard intervention timing. Check the sign conversion in Unity's `AGVController`.
 
-Keep this comparison local. The hosted jobs can continue with synthetic fixtures even if
-the real planner needs further investigation.
+Calibrate motor lag and sensor noise on training fixtures. Set error tolerances from
+repeated Unity measurements and freeze them before validation. Use DWA traces as test
+inputs where useful. Evaluate learned decisions by navigation outcomes.
 
-- [ ] **Check** — Save the mismatch report and list which scenarios are suitable for transfer to ROS.
+- [ ] **Check** — Save a motion comparison for each maneuver. Investigate sign, scale and timing mismatches before activating a policy in Unity.
 
 ## PPO training
 
 ### Step 14. Set up the first PPO run
 
+Train an actor that outputs both controls from the first rollout. Begin with the vector
+input on short goals. Add the map branch before multi-aisle training and initialize
+compatible layers from the pilot. Use a custom feature extractor for the combined input.
+
 | Parameter | Starting value |
 |---|---|
-| Policy | SB3 PPO, separate actor and critic MLPs, two 128-unit layers each |
+| Policy | SB3 PPO with a continuous two-dimensional Gaussian policy. Use its deterministic mean for evaluation and apply the same clipping and scaling everywhere. |
+| Encoder | Two 128-unit layers for vector history. Add a small convolutional encoder for the map and concatenate both embeddings before the actor and critic heads. |
 | Rollout | 4 environments × 512 steps, minibatch 128, 5 training epochs per update |
-| Optimizer | Learning rate 0.0003, discount 0.995, GAE lambda 0.95, clip 0.2, entropy coefficient 0.01 |
-| Budget | 10k-step smoke test, 100k-step pilot, then 0.5–2 million steps per seed if validation improves |
-| Validation | Every 25k transitions, deterministic action selection, fixed validation cases, keep the best eligible checkpoint |
+| Optimizer | Learning rate 0.0003, discount 0.999, GAE lambda 0.95, clip 0.2. Tune entropy using validation runs. |
+| Budget | 10k-step smoke test, 100k-step pilot, then extend in measured increments while validation improves |
+| Validation | Every 25k transitions with fixed validation layouts and deterministic actions |
 | Training seeds | 11, 22 and 33, independent of traffic and sensor seeds |
 
-PPO needs fresh interactions with the current policy. Use recorded episodes for simulator
-calibration, supervised prediction and debugging. For a cheap comparison, add a hand-written
-rule that slows for a projected crossing and resumes when it clears. Retain it if it performs
-as well as the learned policy.
+Run two small updates on both notebook hosts. Use fresh interactions for PPO.
+Track action saturation, reverse distance, angular velocity, goal error, collisions and
+guard interventions. Compare against always stopping and a direct goal-seeking controller
+on empty routes. Train the vector-only comparison on the same curriculum as the map policy.
 
-Run two small updates in one environment on each host before increasing the rollout size.
-Use an always-stop policy to check that the progress metric rewards movement.
-
-- [ ] **Check** — Both hosts produce finite losses and an episode report. A clear-route run makes more progress than always stopping.
+- [ ] **Check** — Both action outputs vary with observations. The pilot reaches goals on either side of the robot and stops facing the requested direction.
 
 ### Step 15. Save and restore a checkpoint
 
@@ -358,29 +415,37 @@ Record end-to-end transitions/s, sequences/s, peak memory and validation latency
 Estimate hours as remaining steps divided by measured steps/s and 3,600. For example,
 one million steps at 250 steps/s takes about 67 minutes before evaluation and saving.
 
-For a small budget, train one seed through the pilot, then spend extra compute only on the
-best configuration across three independent training seeds. Avoid image-based training in
-this iteration. One million 128-element FP32 observations alone take about 512 MB before
-labels, actions and metadata. Store contiguous episode shards and build windows at load time.
+Start with one training seed. Benchmark vector-only PPO, map-based PPO and recurrent
+forecasting separately. Measure peak memory with the real rollout length. A 4 × 64 × 64
+byte map costs 16 KiB per frame. Save static maps once per layout and store pose, visits
+and map deltas to reconstruct inputs. Store individual vectors and stack at load time.
 
 - [ ] **Check** — A run report compares throughput and memory for the tested devices and worker counts.
 
-### Step 17. Train on increasingly busy routes
+### Step 17. Train progressively harder maneuvers
 
-Start with empty routes and static boxes. Add `cross`, `cross_fast`, `headon`, then 2, 5
-and 10 carts. Mix earlier scenes into later runs. Advance after two validation rounds with
-at least 90% completion and no contacts on the current ordinary scenes. Randomize crossing
-times, visibility, motor lag and tracking delay using configured ranges. Refine those ranges with Unity measurements when available.
+| Stage | Scenarios | Evidence of learning |
+|---|---|---|
+| 1 | Empty floor, goals to either side and behind | Turn, approach, brake and align at arbitrary yaw |
+| 2 | Boxes, posts, rack ends and narrow passages | Steer around either side with adequate clearance |
+| 3 | Dead ends and starts facing a wall | Back out, turn and resume without scripted recovery |
+| 4 | Multiple aisles, a newly blocked shortcut and a goal behind a shelf | Choose a detour, leave a local minimum and avoid repeated loops |
+| 5 | Crossing, head-on and overtaking actors | Yield, steer around traffic and resume when clear |
+| 6 | Two, five and ten carts, then complete deliveries | Reach pickup, dropoff and home under changing traffic |
 
-Compare each validation checkpoint with the unmodified controller and the simple yield rule.
-Save learning curves, per-scene outcomes and failure traces. Select the checkpoint using
-validation data and record its hash before beginning the world model experiments.
+Mix previous cases into each stage. Start with a target of at least 90% completion and
+zero contacts over two consecutive validation rounds on ordinary cases. Keep stress
+cases visible. Randomize goal heading, layouts, tracking delay, motor response and traffic
+timing. Include both saved maps and maps built from observations.
 
-- [ ] **Check** — The selected policy has a reproducible validation report. The held-out test seeds remain unused.
+Freeze the best eligible full policy and the vector-only comparison. Save their training
+seeds, observation schema, validation results and hashes. Keep the held-out split sealed.
+
+- [ ] **Check** — Replay a learned turn, reverse escape, aisle change, traffic wait and final alignment with the classical planners disabled.
 
 ## Local policy validation
 
-### Step 18. Export the speed policy to ONNX
+### Step 18. Export the navigation policy to ONNX
 
 Download the selected model, feature schema, configuration, evaluation
 report and checksums. Export and test locally. No live connection between a hosted
@@ -391,45 +456,62 @@ constrain ONNX Runtime for Python 3.8. Verify the installed version on each targ
 For an ONNX Runtime 1.16 target, start with opset 17 and IR version at most 9. Check both
 against the [ONNX Runtime compatibility table](https://onnxruntime.ai/docs/reference/compatibility.html).
 Use an explicit deterministic actor wrapper following the [SB3 export guide](https://stable-baselines3.readthedocs.io/en/master/guide/export.html).
-Export the policy on CPU. Test at least 1,000 recorded samples on both deployment
-architectures when available. Require identical chosen actions and FP32 outputs within
-a declared tolerance, initially 0.0001 absolute error.
-If export fails, keep the model offline until the target can load and reproduce it.
+Export on CPU with explicit vector-history and map inputs. Bundle the observation schema,
+normalization, action scaling, clipping and any deadband. For at least 1,000 validation
+samples, compare the deterministic outputs and physical commands on the target runtime.
+Start at 0.0001 absolute tolerance per component. Include zero crossings and saturation.
 
-- [ ] **Check** — The exported policy and Python policy choose identical actions on the recorded samples.
+- [ ] **Check** — Python and ONNX agree on both velocities, stop decisions and turn direction for the recorded samples.
 
-### Step 19. Test the supervisor in ROS
+### Step 19. Run RL as the navigation action server
+
+Implement three launch modes in the project launch file and the scenario runner's embedded
+launch template. Select exactly one active navigation server when starting a run. Keep localization,
+perception and sensor topics available in all modes.
+
+| Mode | Owner of the `/move_base` action | Autonomous motion |
+|---|---|---|
+| `baseline` | Existing move_base | Navfn → DWA → reverse limiter |
+| `shadow` | Existing move_base | Baseline drives. PPO logs observations and proposed twists for comparison. |
+| `rl` | New `rl_navigation` server implementing `MoveBaseAction` | PPO chooses the complete twist from the goal, map and sensors. Launch the learned server alone in place of move_base and reverse_limit. |
 
 ```text
-move_base → /cmd_vel_dwa → speed supervisor → /cmd_vel_selected
-                                                    ↓
-                                              reverse_limit
-                                                    ↓
-teleop_assist ──────────────────────────────→ /cmd_vel_nav
-                                                    ↓
-                                              cmd_vel_guard
-                                                    ↓
-                                                /cmd_vel → Unity
+delivery_controller / station_nav / RViz goal
+                  ↓
+      rl_navigation ← goal, map, TF, odometry, scan, tracks
+                  ↓
+             /cmd_vel_rl ──────┐
+                               ↓
+teleop_assist → manual twist → command selector → /cmd_vel_nav → cmd_vel_guard
+                                                                    ↓
+                                                              /cmd_vel → Unity
 ```
 
-- **Off by default.** Leave the original launch path intact. For active trials, remap only
-  the reverse limiter's input to `/cmd_vel_selected`. Make the same change in the runner's
-  embedded launch template. Keep teleoperation mutually exclusive with autonomous trials.
-- **Shadow first.** Log proposed actions without publishing into the active path. Compare
-  them with actual commands and evaluate intervention frequency before enabling control.
-- **Fallback.** A live supervisor forwards fresh DWA commands on model errors, nonfinite
-  output, missing features or a missed inference deadline. If DWA itself is stale, publish
-  zero and discard delayed results. Test a supervisor crash against the Unity command
-  timeout and restore baseline launch mode before retrying. Never replay the last action.
-- **Timing.** Target 20 ms p95 for PPO and 50 ms p95 for the combined decision on the
-  deployment CPU. Use a monotonic wall clock and a bounded worker with a 75 ms deadline
-  inside the 100 ms control period. Log misses, fallbacks and queue age. Keep the guard
-  downstream and keep it as the only ROS publisher to `/cmd_vel`.
+1. Register the new nodes in the ROS package. Implement the action interface used by
+   `delivery_controller` and `station_nav`.
+   Accept RViz and scenario goals on `/move_base_simple/goal` through a bridge to the
+   same action server. Transform the target into the map frame and publish current pose
+   feedback. Honor cancellation and goal replacement. Match results to the active goal ID.
+2. Initialize observation history for each goal. At 10 Hz, infer from fresh inputs and
+   publish both velocity components. Use step 12 for arrival. On cancellation, abort,
+   preemption or success, request zero, invalidate pending actions and clear history.
+   Abort unreachable or persistently stalled goals under a documented time budget.
+   Let the delivery controller handle failed legs and its existing timeout.
+3. Replace the planned `speed_supervisor` settings in `config/learning.yaml` with mode,
+   model bundle, velocity bounds, input ages and deadlines. Update manifest validation
+   and subscriptions per mode. Record the active action goal, `/cmd_vel_rl`,
+   `/cmd_vel_nav`, `/cmd_vel` and measured response. Add a controller field to reports.
+4. In RL mode remap assisted driving to a dedicated manual input. Give manual takeover
+   priority and cancel autonomy. Require a fresh goal after release. A single selector
+   owns `/cmd_vel_nav` and the guard alone publishes `/cmd_vel`.
+5. Use an independent expiry timer for missing commands. Stop on stale critical inputs,
+   invalid outputs or missed deadlines. Reject late responses by goal and decision ID.
+   Abort on persistent faults. A return to baseline starts a separate run after stopping.
+6. Target 20 ms p95 for plain PPO and 50 ms for forecast-assisted decisions on the
+   deployment CPU. Use a monotonic 75 ms inference deadline within the 100 ms period.
+   Log timeouts, interventions and command age.
 
-Before active trials, inject a missing model, stale DWA command and slow inference. Keep
-the controller in shadow mode until all fallback tests pass.
-
-- [ ] **Check** — Shadow mode leaves commands unchanged, the guard owns `/cmd_vel` and the supervisor meets the latency target.
+- [ ] **Check** — Complete a goal with no Navfn plan or DWA command topic. Verify single ownership, feedback, preemption, a canceled delivery, manual takeover, stale input, policy crash and clean restart.
 
 ### Step 20. Compare PPO and DWA in Unity
 
@@ -438,14 +520,14 @@ events. Use validation scenarios for this comparison. Reserve the final test set
 
 - **Unity resets.** Cancel the goal, stop motion, clear episode history, reset movers and
   robot velocities, restore localization and clear stale costmaps. Wait for fresh transforms,
-  scans, odometry and a new route before accepting commands. Preserve monotonic `/clock`.
+  scans, odometry, map and a new goal before accepting commands. Preserve monotonic `/clock`.
   If Play restarts, [restart the ROS session](docs/obstacle_avoidance.md#run).
 - In Unity, run three 10-minute busy sessions per selected controller with approximately ten
   carts. Use [the monitor](catkin_ws/src/unity_slam_example/test/unity_stall_monitor.py)
   and new contact events. Its scan-based clearance is an estimate of distance to a circle.
 
-Run the same delivery route with and without the speed policy. Compare travel time, stalls,
-contacts and guard interventions. Keep an unsuccessful policy offline for analysis.
+Run identical pickup, dropoff and home goals with DWA and full PPO. Compare the chosen
+routes, arrival yaw, travel time, stalls, contacts and guard interventions. Keep an unsuccessful policy offline for analysis.
 
 - [ ] **Check** — Save the first RL comparison and a replay explaining one success or failure.
 
@@ -453,33 +535,33 @@ contacts and guard interventions. Keep an unsuccessful policy offline for analys
 
 ### Step 21. Collect interactions for prediction
 
-A trajectory predictor can extrapolate a cart's motion. A world model for this project
-must also estimate how the robot moves and how traffic responds when the robot chooses a
-different speed. Start with structured state so the model fits a small local training run.
+Collect trajectories where the robot changes both direction and speed. Start with
+100,000 transitions and increase coverage based on validation errors. Use the frozen
+policy, exploratory policies and scripted probes in the simulator. Include left and right
+arcs, stationary turns, braking, curved reversing, bottlenecks and failed recoveries.
 
-- Start with 100,000 transitions from the headless simulator. Increase toward one million
-  if errors on unseen episodes are still falling. Include the nominal controller, the yield
-  rule, frozen PPO and controlled exploration of every allowed speed. Keep stops, failed
-  runs, close encounters and uneventful driving. Record the mixture by scene and action.
-- Keep synthetic episodes separate from any local ROS trials and Unity captures.
-  For local validation, add timestamped actor poses and collision callbacks in Unity.
-  Use simulator IDs only for labels and scoring.
+Log requested twists, actuator limits, guard interventions, executed commands, measured
+motion, local occupancy and time-aligned tracks. Keep source simulator and controller
+IDs. Use Unity actor poses and contacts as labels for local evaluation. Check whether
+the frozen policy visits states that were rare in the first dataset.
 
-- [ ] **Check** — Count episodes by controller, speed fraction, scene and outcome. Identify missing actions before fitting models.
+- [ ] **Check** — Plot coverage by signed translation, signed rotation, clearance, actor type and controller. Include failed episodes and guard stops.
 
 ### Step 22. Branch from the same starting state
 
-- Save snapshots shortly before an interaction, including robot and cart state, controller
-  memory, guard inputs and random generator states. Restore each snapshot and branch into
-  stop, half speed and continue. Hold the other sources of randomness fixed. Include both
-  responsive carts and scripted movers that should ignore the robot.
+1. Save robot and actor states, recent observations, map memory, actuator state, guard
+   inputs and random generator states immediately before an interaction.
+2. Restore the snapshot and replay several two-second command sequences. Compare braking,
+   continuing, left and right arcs, reversing and turning in place. Keep random draws
+   aligned and group all branches from a snapshot in the same split.
+3. Use 10 past frames at 10 Hz and 20 future pairs of requested velocities at 10 Hz.
+   Predict ten states at 0.2 s intervals. Keep both commands in each interval to preserve
+   rapid turns. Align all future positions and headings to the initial robot frame.
+4. Associate track IDs through time, mask missing actors and stop windows at episode
+   boundaries. Test interactive carts and scripted movers whose paths are independent
+   of the robot.
 
-- Assemble 1 s of observations at 10 Hz and predict the next 2 s at 0.2 s intervals.
-  Associate actors by track ID in the history and match them to simulator labels. Keep
-  positions in the coordinate frame fixed at the decision time, so ego turns cannot look
-  like actor turns. Mask dropped tracks and never join windows across resets.
-
-- [ ] **Check** — One saved scene yields three aligned futures. A scripted mover follows the same path in all three.
+- [ ] **Check** — Opposite steering inputs create different robot trajectories. A scripted mover follows the same world path in each branch. An interactive cart can react differently.
 
 ### Step 23. Score constant-velocity predictions
 
@@ -487,11 +569,11 @@ different speed. Start with structured state so the model fits a small local tra
 |---|---|---|
 | M0 · Analytic | Existing constant-velocity tracks and simulated robot motor lag | How well can current equations predict the next two seconds? |
 | M1 · Recurrent predictor | History of observed tracks and ego state → future actor positions and validity | Does motion history improve forecasting? |
-| M2 · World model | History plus candidate speed sequence and current DWA proposal → robot pose, speed, future actors and contact probability | Does changing the proposed action change the predicted outcome correctly? |
+| M2 · World model | History, map and candidate (v, ω) sequence → robot pose, velocities, future actors and contact probability | Does changing the proposed action change the predicted outcome correctly? |
 
-Implement M0 first. Extrapolate tracks and roll the robot forward under each candidate
-speed. Measure position errors and footprint overlap at each prediction time. Use the
-same evaluator for all three models.
+Implement M0 first. Extrapolate tracks and integrate each twist sequence with the same
+motor lag, command limits and simulated guard. Measure position errors and footprint
+overlap at each prediction time. Use the same evaluator for all three models.
 
 - [ ] **Check** — A fixture with straight constant-speed motion has the expected displacement at every horizon.
 
@@ -510,21 +592,21 @@ for validity. Compare errors against M0 by maneuver and horizon.
 
 ### Step 25. Condition the model on robot actions
 
-For M2, train on the **requested speed fractions** and observe their downstream effects
-through the limiter, guard, replanning and motor lag. Log executed velocities as targets and
-diagnostics. A planner cannot know future guarded commands when choosing a speed. Avoid
-feeding future DWA outputs, future sensor readings or future ground truth to the encoder.
+For M2, condition on the **requested (v, ω) sequence**. Encode the observed map, robot
+history, tracks and sensor data at decision time. Predict changes in position, sine and
+cosine of heading change, both velocities, actor positions, guard intervention and contact
+probability at each horizon. Use future guarded commands and measurements only as labels.
 
-Extend M1 with a decoder that receives the candidate speed schedule. Predict displacements
-relative to M0, robot motion and contact risk. Retain the M1 training settings initially.
-Add masked velocity loss and binary cross-entropy for contact. Log each loss separately.
+Extend M1 with the action decoder. Start with displacements relative to M0. Add masked
+motion losses and binary cross-entropy for contact and guard intervention. Monitor
+prediction errors for reverse turns and interactions near the edge of the observed map.
 
 Check both one-step and full two-second rollout errors. Train three independently seeded
 models sequentially if resources allow. Compare disagreement with actual forecast error.
 Use an uncertainty cutoff selected on validation scenes. With one model, use calibrated
 validation error bounds and mark unseen conditions unsupported.
 
-- [ ] **Check** — For a fixed history, the model distinguishes stopping from continuing and reports uncertainty for each forecast.
+- [ ] **Check** — For the same history, the model distinguishes left from right, forward from reverse and stopping from continuing. It reports uncertainty for each forecast.
 
 ### Step 26. Decide whether forecasts can guide control
 
@@ -537,7 +619,7 @@ validation error bounds and mark unseen conditions unsupported.
 | Coverage | Break down results by scene, track loss and actor type. Keep unsupported cases in shadow mode when the data cannot establish performance. |
 
 If M1 wins but M2 fails the action test, retain the forecast visualization and document the
-result. Keep the action-conditioned planner disabled. Improved average position error alone
+result. Use the plain PPO policy for navigation. Improved average position error alone
 does not establish that the robot chooses a better action.
 
 Save the predicted occupancy at each future time for planning. A merged display grid
@@ -547,37 +629,44 @@ loses arrival times, so label it with the assumed robot action and use it for re
 
 ## Planning and headless verification
 
-### Step 27. Score candidate speed sequences
+### Step 27. Give PPO access to imagined trajectories
 
-- At a fresh forward command, generate up to 12 schedules over 2 s. Include constant
-  fractions and slowing then resuming. In the combined controller, add schedules that
-  start at PPO's preferred fraction and then increase or decrease by one speed level.
-  Express the schedule as fractions of future nominal forward commands.
-- Score all candidates in one batch. Estimate progress along the route and penalize contact
-  probability, close approaches, speed changes and forecast uncertainty. Normalize the terms
-  on validation data and freeze the weights before testing.
+Keep the step 17 policy frozen as the reference. Use a fixed set of hypothetical maneuvers
+to ask the world model what could happen next. These probes provide observations to a
+second PPO policy. Its continuous output can differ from every probe.
 
-Log the components of each score along with the exact model, input history and candidate
-actions. Replay a crossing with at least one stop and one continue option.
+1. Define a reproducible set of 12 two-second probes. Include stopping, straight driving
+   at two speeds, reversing, two in-place turns, left and right forward arcs, two reverse
+   arcs and two turn-then-drive maneuvers. Express all commands in m/s and rad/s.
+2. Predict all probes in one batch from the same history. Include the robot footprint
+   against static obstacles as well as tracked traffic when estimating clearance.
+3. For each probe encode predicted end pose relative to the goal, closest clearance,
+   first time of contact, risk, uncertainty and validity. Cap missing contact times at
+   the forecast horizon and include a contact flag. Freeze feature order and scaling.
+4. Give the actor and critic a small additional network for these features. Initialize
+   the existing branches from the step 17 policy and initialize the forecast contribution
+   to zero. Keep the world model frozen during PPO updates.
 
-- [ ] **Check** — The saved inputs reproduce the candidate ranking and the winning speed.
+- [ ] **Check** — With the forecast contribution zeroed, the actor reproduces the reference actions. Verify each forecast comes from observations available before the executed action.
 
-### Step 28. Apply one action and replan
+### Step 28. Train PPO to act on forecasts
 
-- Reject candidates with predicted footprint overlap or excessive uncertainty. Apply only
-  the first 0.1 s of the winning schedule and replan from the next observation. If all
-  candidates predict contact, request a stop and reassess on the next fresh command.
-- On invalid forecasts or deadline misses, use the validated PPO policy if available and
-  within budget, otherwise pass fresh DWA through. Keep the original guard independent.
-  Log the winning schedule, rejected alternatives, timing and fallback reason.
-- Compare against the same planner using M0. Hold the candidate generator, cost function,
-  command limits and compute deadline fixed to isolate the contribution of learned dynamics.
+Collect fresh headless episodes with the augmented policy. At each decision, predict
+the probes, evaluate the actor once, execute its requested twist through the guard for
+0.1 s and repeat from new observations. Train against actual simulator rewards. Keep the
+same goal, reward and control limits as the plain policy.
 
-Test the planner in the headless simulator first. Export the recurrent model on CPU with
-the history or hidden state as an explicit input. Verify numerical agreement and selected
-actions against Python using the tolerance from step 18.
+Train matched variants with M0, M1 plus analytic robot motion, and M2. Give the plain
+policy an equal additional training budget for comparison. Use the same probe inputs,
+data splits and evaluation seeds. Mask invalid predictions during training and evaluate
+a run with all forecast features masked to measure their contribution.
 
-- [ ] **Check** — The controller reevaluates after each action, rejects late results and passes the export comparison.
+Export the forecast model, feature reducer and augmented PPO policy. Give the recurrent
+model explicit history or hidden state. Verify the complete pipeline against Python using
+step 18. On missing or uncertain forecasts, use the validated plain PPO policy while
+fresh inputs and the deadline allow. Otherwise stop. Record fallback use separately.
+
+- [ ] **Check** — The actor can output a twist between probe values, update it after a new scan and execute a complete route. Verify export parity and test the missing-forecast path.
 
 ### Step 29. Run the full workflow on Colab and Kaggle
 
@@ -587,27 +676,28 @@ on each host. Keep Unity and ROS disconnected.
 - Start clean with the local PC disconnected from the job. Generate short episodes,
   train PPO for two small updates, save, stop and reload. Check that the step count advances.
 - Collect new trajectories with that policy, fit the recurrent model for one epoch, score
-  forecasts, rank candidate actions and finish one evaluation episode. Verify finite outputs
-  and that the selected action passes through the simulated limiter and guard.
-- Export both models, reload them on CPU and compare a fixed observation batch. Verify
+  the probes, run one augmented PPO update and finish an evaluation episode. Verify
+  finite outputs and that the actor's own twist passes through the simulated guard.
+- Export the plain policy, world model and augmented policy, reload them on CPU and compare a fixed observation batch. Verify
   the report, metrics and checkpoints from the saved outputs in a fresh session. Repeat
   on GPU when available. Assess navigation quality separately on the full benchmark.
-- For a full run, allow separate jobs for `ppo`, `collect`, `world_model`, `plan_eval`
+- For a full run, allow separate jobs for `ppo`, `collect`, `world_model`, `forecast_ppo`, `plan_eval`
   and `export`. Each stage reads a completed input manifest. Never retrain PPO just to
   restart the world model. Test one handoff from Colab to Kaggle and one back to local CPU.
 
 - [ ] **Check** — Both platforms produce a completion manifest, saved models, metrics and a replay. A fresh session can read them.
 
-### Step 30. Test the planner in ROS
+### Step 30. Test the forecast-assisted policy in ROS
 
-Publish a diagnostic `/obstacles_predicted_ml` grid with matching timestamps, resolution
-and extent. Keep the [current predictive layer](catkin_ws/src/unity_slam_example/config/move_base_predicted.yaml)
-on `/obstacles_predicted`.
+Publish a diagnostic `/obstacles_predicted_ml` grid with the probe ID, timestamp and
+frame. In baseline and shadow modes retain the [current predictive layer](catkin_ws/src/unity_slam_example/config/move_base_predicted.yaml)
+on `/obstacles_predicted`. In RL mode pass forecast features directly into the policy.
 
-Repeat the shadow and timing checks from step 19 with the complete planner. Activate only
-a model that passed step 26. Keep the same command limits, reverse limiter and guard.
+Repeat the shadow and timing checks from step 19 with the complete inference pipeline.
+Activate only a model that passed step 26. Run the same RL action server and guard.
+Test full delivery with the classical planners disabled and verify the fallback logs.
 
-- **Faults** — missing model, corrupt output, stale scan, missing route, late inference,
+- **Faults** — missing model, corrupt output, stale scan, missing map or goal transform, late inference,
   worker crash, canceled goal, clock reset and teleoperation takeover. Verify command
   ownership and that the next episode begins with clean state.
 
@@ -619,24 +709,26 @@ a model that passed step 26. Keep the same command limits, reverse limiter and g
 
 | Variant | Controller | What it isolates |
 |---|---|---|
-| A | Current DWA with existing prediction grid and guard | Reference controller in the local ROS benchmark |
-| B | A + simple crossing yield rule | Value of a small hand-written change |
-| C | A + frozen PPO | Value of learning the speed decision |
-| D | A + planner with M0, no PPO proposal | Value of looking ahead with equations |
-| E | A + planner with M2, no PPO proposal | Value of learned dynamics versus D |
-| F | A + PPO proposal and M2 planner | Combined system versus C and E |
+| A | Existing Navfn, DWA, reverse limiter and guard | Classical ROS reference |
+| B | Direct PPO with sensor and goal history | Local navigation and steering |
+| C | Direct PPO with the whole map and visit history | Learned route choice and recovery |
+| D | C architecture with M0 probe forecasts | Analytic lookahead |
+| E | C architecture with M1 forecasts and analytic robot motion | Learned traffic prediction |
+| F | C architecture with M2 action-conditioned forecasts | Learned interaction and robot dynamics |
 
-Reserve two candidate slots for fixed schedules in D and E or for PPO-guided schedules in F.
-Remove duplicates and fill from a fixed list to keep counts equal.
+Use the same goal poses, command bounds, guard, physics and observable map sources.
+Give B–F matched training budgets. Record the additional cost of model fitting and
+inference. Include a full-control test where B–F have no access to classical planner
+outputs. Evaluate the map's contribution on layouts with multiple routes.
 
 Freeze these thresholds after baseline measurement and before opening the test split.
 
 | Priority | Decision rule |
 |---|---|
 | 1. Contacts and completion | Zero contacts on ordinary cases, no fewer successful runs than A per core scene and no new contact scenario in the stress set. All nine ordinary Unity deliveries must finish at the intended stations. |
-| 2. Main RL objective | Reduce the fraction of busy runs with a non-traffic stall over 3 s by at least 25% relative to A. If A has zero such stalls, require zero and report the improvement as unmeasurable. |
+| 2. Full control | Complete a goal behind the robot, a forced reverse escape, a blocked-aisle detour and a final heading change without planner or manual assistance. Report success per maneuver, path length, total rotation, reverse distance and stalls over 3 s. |
 | 3. Efficiency | Median travel time on jointly successful runs no more than 5% higher than A. Report p95, all timeouts, wait duration, minimum clearance, guard interventions per minute and recovery count. |
-| 4. Added world model value | F must maintain the contact and completion criteria and improve either stall incidence or paired median time by at least 5% relative to C. Compare E with D before attributing gains to learned dynamics. |
+| 4. Added world model value | F must maintain the contact and completion criteria and improve either stall incidence or paired median time by at least 5% relative to C. Compare F with E and D to isolate action conditioning and report how often F fell back to C. |
 | 5. Runtime | Meet the step 19 latency targets on the deployment CPU, fewer than 1% missed deadlines and correct fallback in every injected fault. |
 
 - [ ] **Check** — Save one read-only experiment manifest containing model hashes, scenario assignments, metrics and thresholds.
@@ -649,6 +741,10 @@ harness. Record any excluded controller and why it remained offline.
 - **Core cases** — empty route, `open_box`, `rack_end`, `aisle_narrow`, `cross`,
   `cross_fast`, `headon` and `busy`. Run 30 paired held-out busy seeds per variant.
   Repeat fixed scenarios five times per variant. Randomize variant order within each block.
+- **Full-control cases** — add a goal behind the start, an aisle that closes after entry,
+  a cul-de-sac with space to reverse, a two-route intersection and docking from both sides.
+  Record the requested twist and any intervention on each tick. Count manual or classical
+  takeovers as assisted outcomes. Verify final position and yaw independently.
 - **Stress cases** — `aisle_tight`, `overtaken`, `sweeper`, unseen geometry and unexpected
   stops. Report every contact, including those on successful runs. For `goal_at_box`, a
   clean refusal to enter an occupied goal is the desired outcome.
@@ -657,7 +753,7 @@ harness. Record any excluded controller and why it remained offline.
 
 ### Step 33. Verify complete Unity deliveries
 
-Confirm the baseline, the frozen PPO policy and the best eligible planner in Unity.
+Confirm the baseline, plain map-based PPO and the best eligible forecast-assisted policy in Unity.
 Use only controllers that passed the local integration tests.
 
 Record valid station poses with [station_nav](docs/station_navigation.md).
@@ -674,13 +770,13 @@ Flag inconclusive comparisons, especially rare contacts. Do not tune on held-out
 Retain the simplest eligible controller. If the evidence is weak, keep A as the default
 and publish the experimental results with limitations.
 
-Register ROS entry points in [CMakeLists.txt](catkin_ws/src/unity_slam_example/CMakeLists.txt),
+Verify ROS entry points in [CMakeLists.txt](catkin_ws/src/unity_slam_example/CMakeLists.txt),
 commit Unity assets with their `.meta` files and ignore generated datasets, checkpoints and
 run directories. Keep an approved release bundle with its model card, schema, checksums,
 frozen configuration and validation report.
 
 Replay the same seeded intersection with A, C and F where eligible. Show the
-robot's observed tracks, candidate outcomes, chosen speed and actual clearance. Include
+robot's map, observed tracks, imagined outcomes, chosen twist and actual clearance. Include
 one failure and its fallback. Save the numeric replay so the results remain inspectable
 without opening Unity.
 
@@ -697,15 +793,15 @@ learning/
   notebooks/                     colab.ipynb and kaggle.ipynb
   uc2_learning/
     run.py                       stage selection, resume, manifests and deadlines
-    env/                         physics, scans, traffic, reward and nominal controller
-    rl/                          PPO training and validation
+    env/                         physics, scans, maps, traffic, rewards and benchmark
+    rl/                          continuous PPO, map encoder and forecast features
     data/                        episode schema, splits, replay and branch generation
-    world_model/                 recurrent model, forecast scoring and planner
+    world_model/                 recurrent dynamics, probes and uncertainty
     evaluation/                  paired trials, metrics and report generation
     export/                      ONNX conversion and parity checks
   tests/                         headless smoke, reset, reward, data and export tests
 catkin_ws/src/unity_slam_example/
-  nodes/                         experience_recorder, speed_supervisor, forecast_monitor
+  nodes/                         experience_recorder, rl_navigation, command_selector, forecast_monitor
   config/learning.yaml           defaults, deadlines, feature schema and model locations
   test/                          ROS command, fallback and regression tests
 UnityProject/Assets/Scripts/
@@ -715,6 +811,6 @@ UnityProject/Assets/Scripts/
 
 ## Further experiments
 
-Consider bounded steering corrections if the traces show speed control
-cannot solve the remaining cases. Introduce a fully learned local planner or Dreamer-style
-training on imagined rollouts only as separate experiments with new baselines and tests.
+After measuring full-control PPO, test training on imagined rollouts. Compare against
+step 28 at the same number of real simulator interactions and report model prediction
+error alongside any improvement in navigation.
