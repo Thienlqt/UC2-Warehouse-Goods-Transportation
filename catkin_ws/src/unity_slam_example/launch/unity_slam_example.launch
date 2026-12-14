@@ -25,13 +25,19 @@
     <param name="scan_topic" value="/scan_static" if="$(arg perception)"/>
   </node>
 
-  <!-- move_base -> /cmd_vel_nav -> cmd_vel_guard -> /cmd_vel (Unity AGVController). -->
+  <!-- move_base -> /cmd_vel_dwa -> reverse_limit -> /cmd_vel_nav -> cmd_vel_guard -> /cmd_vel
+       (Unity AGVController). -->
   <node pkg="move_base" type="move_base" name="move_base" output="screen">
     <rosparam command="load" file="$(arg params_file)"/>
     <!-- Predicted paths of tracked obstacles (predicted_obstacles, below) in the local costmap. -->
     <rosparam command="load" file="$(find unity_slam_example)/config/move_base_predicted.yaml"
               if="$(arg perception)"/>
-    <remap from="cmd_vel" to="cmd_vel_nav"/>
+    <remap from="cmd_vel" to="cmd_vel_dwa"/>
+  </node>
+  <!-- DWA reverses all the way to a goal behind the robot; keep each reverse short, then turn. -->
+  <node pkg="unity_slam_example" type="reverse_limit" name="reverse_limit" output="screen">
+    <param name="budget" value="0.15"/>     <!-- metres of reversing before turning in place -->
+    <param name="turn_rate" value="0.4"/>   <!-- rad/s, within the Unity controller limit -->
   </node>
   <node pkg="unity_slam_example" type="cmd_vel_guard" name="cmd_vel_guard" output="screen">
     <param name="robot_radius" value="0.25"/>  <!-- keep equal to the costmaps' robot_radius -->

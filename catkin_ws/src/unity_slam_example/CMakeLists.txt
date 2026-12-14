@@ -11,6 +11,7 @@ catkin_install_python(PROGRAMS
   nodes/camera_detector
   nodes/obstacle_fusion
   nodes/cmd_vel_guard
+  nodes/reverse_limit
   nodes/predicted_obstacles
   nodes/teleop_assist
   nodes/station_nav
