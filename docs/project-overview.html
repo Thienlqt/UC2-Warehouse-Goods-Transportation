@@ -48,6 +48,18 @@ figure p:last-child{margin-bottom:0}
 .columns h3{margin-top:0}
 output{font-weight:bold;color:#096960;font-variant-numeric:tabular-nums}
 @media print{.contents{display:none}h2,h3{break-after:avoid}table{font-size:13px}}
+@media(max-width:650px){
+  main{padding:16px}
+  h1{font-size:36px}
+  table{table-layout:fixed}
+  td,th,code,pre,.flow div,nav,summary{word-break:break-word}
+  .columns{display:block}
+  .columns div+div{margin-top:1rem}
+  .bar{display:flex;align-items:center}
+  .bar span{width:34%}
+  .bar i{flex:1}
+  .bar strong{width:3.6em}
+}
 </style>
 <main>
 <nav>UC2 / Warehouse Goods Transportation <a href="integration-guide.html">Run and verify the project →</a></nav>
@@ -126,7 +138,7 @@ output{font-weight:bold;color:#096960;font-variant-numeric:tabular-nums}
 <div class="flow"><div>Unity sensors<span>LiDAR, camera, pose and clock</span></div><b>→</b><div>ROS perception<span>Map, robot pose and moving objects</span></div><b>→</b><div class="amber">move_base<span>Route and steering</span></div></div>
 <div style="text-align:right">↓ <code>/cmd_vel_dwa</code></div>
 <div class="flow" id="return-path"><div>Reverse limit<span>Cap backing distance</span></div><b class="back">←</b><div>Velocity guard<span>Check collisions</span></div><b class="back">←</b><div class="amber">Unity wheels<span>/cmd_vel</span></div></div>
-<figcaption>Read the top row from left to right and follow the lower row back to Unity. Each movement changes the next sensor readings. The two programs exchange ROS messages over TCP port 10000.</figcaption>
+<figcaption>Follow the arrows from Unity sensors through ROS to the wheels. Each movement changes the next sensor readings. The two programs exchange ROS messages over TCP port 10000.</figcaption>
 </figure>
 <p><strong>Where am I?</strong> Live SLAM builds the map as the robot moves. With a saved map, AMCL estimates the robot’s position and heading by matching laser scans to known walls and shelves.</p>
 <p><strong>Which aisle?</strong> Navfn plans a route across the warehouse once per second. DWA evaluates short movements ten times per second using a local costmap, a grid that assigns higher costs near obstacles. Maximum planned forward speed is 0.2 m/s.</p>
@@ -268,10 +280,10 @@ showWheels();
 <h2 id="results">How long did the benchmark routes take?</h2>
 <figure>
 <strong>Reported time to goal in seconds</strong>
-<div class="bar"><span>Box in path</span><i style="--size:31.200000000000003%"></i><strong>39 s</strong></div>
+<div class="bar"><span>Box in path</span><i style="--size:31.2%"></i><strong>39 s</strong></div>
 <div class="bar"><span>Crossing box</span><i style="--size:35.2%"></i><strong>44 s</strong></div>
-<div class="bar"><span>Narrow aisle</span><i style="--size:36.800000000000004%"></i><strong>46 s</strong></div>
-<div class="bar"><span>Tight aisle</span><i style="--size:69.60000000000001%"></i><strong>87 s</strong></div>
+<div class="bar"><span>Narrow aisle</span><i style="--size:36.8%"></i><strong>46 s</strong></div>
+<div class="bar"><span>Tight aisle</span><i style="--size:69.6%"></i><strong>87 s</strong></div>
 <div class="bar"><span>Busy traffic</span><i style="--size:100%"></i><strong>125 s</strong></div>
 <figcaption>October 2026 ROS scenario benchmarks, three trials per scene. All five scenarios reached the goal in 3/3 trials. Scene lengths and layouts differ. These figures describe synthetic test routes. <a href="obstacle_avoidance.md">Benchmark tables</a></figcaption>
 </figure>

@@ -37,13 +37,37 @@ svg{display:block;width:100%;height:auto}
 input{width:100%;accent-color:#117567}
 @media(max-width:650px){.flow{flex-direction:column;gap:2px}.flow div{width:100%}.flow b{transform:rotate(90deg)}figure{padding:10px}.bar{grid-template-columns:34% 1fr 3.6em}td,th{padding:8px 4px;font-size:14px}}
 @media print{body{font-size:12pt}figure,.flow,pre,tr{break-inside:avoid}h2{break-after:avoid}*{print-color-adjust:exact}}
+h3{margin:1.6em 0 .5em;font-size:1.15rem}
+h2,h3{scroll-margin-top:1rem}
+.contents{display:flex;flex-wrap:wrap;gap:.55rem 1.25rem;padding:1rem 0;border-block:1px solid #b7c9c9;font-size:.95rem}
+aside{border-left:4px solid #c37b28;background:#f9efdd;padding:12px 16px;margin:18px 0}
+td,th,.flow div,main{overflow-wrap:anywhere}
+figure p:last-child{margin-bottom:0}
+.columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:1.3rem}
+.columns h3{margin-top:0}
+output{font-weight:bold;color:#096960;font-variant-numeric:tabular-nums}
+@media print{.contents{display:none}h2,h3{break-after:avoid}table{font-size:13px}}
+@media(max-width:650px){
+  main{padding:16px}
+  h1{font-size:36px}
+  table{table-layout:fixed}
+  td,th,code,pre,.flow div,nav,summary{word-break:break-word}
+  .columns{display:block}
+  .columns div+div{margin-top:1rem}
+  .bar{display:flex;align-items:center}
+  .bar span{width:34%}
+  .bar i{flex:1}
+  .bar strong{width:3.6em}
+}
 </style>
 <main>
 <nav>UC2 / Warehouse Goods Transportation <a href="project-overview.html">How the robot works →</a></nav>
 <h1>Run and verify UC2</h1>
 <p><strong>14 December 2026 · Local branch <code>integration/warehouse-delivery</code></strong></p>
 <p>The checkout matched GitHub’s main branch at <code>cf1b041</code>. This branch adds the team’s planner, localization and delivery changes plus the local station tool. A complete warehouse demonstration still needs verified stopping positions and live Unity runs.</p>
-<h2>What is working?</h2>
+<div class="contents"><a href="#checks">Test evidence</a><a href="#start">Startup</a><a href="#trace">Live trace</a><a href="#station">Record stops</a><a href="#delivery">Dispatch</a><a href="#debug">Diagnose</a><a href="#report">Evaluate</a><a href="#history">Recovery</a></div>
+<p>For a first session, start with <a href="#start">startup</a>, then follow one short RViz goal before recording any stations. For the reasons behind each observation, keep the <a href="project-overview.html#system">system walkthrough</a> open alongside this guide. The commands below assume Windows and WSL2 on this machine. The <a href="setup_macos.md">Docker setup</a> uses a separate ROS filesystem.</p>
+<h2 id="checks">What is working?</h2>
 <div class="flow"><div>Build<span>Catkin passed</span></div><b>→</b><div>Component tests<span>Python and Unity passed</span></div><b>→</b><div>ROS integration<span>Local checks passed</span></div><b>→</b><div class="amber">Warehouse trial<span>Pending</span></div></div>
 <table><tr><th>Test</th><th>What it established</th></tr>
 <tr><td>Python · 118/118</td><td>Includes routing a named delivery, rejecting stale poses, canceling during loading, tracking and planner logic.</td></tr>
@@ -60,20 +84,62 @@ input{width:100%;accent-color:#117567}
 <div class="bar"><span>Tight aisle</span><i style="--size:87.3%"></i><strong>52.4 s</strong></div>
 <small>Reached the goal · 0.19 m minimum clearance</small>
 <figcaption>One ROS simulation per layout using <code>test/scenarios.py</code>. Clearance measures the closest distance from the robot body to the obstacle. These layouts use a simulated laser and motor model.</figcaption></figure>
-<h2>Start the integrated project</h2>
+<h3>How to reproduce the checks</h3>
+<p>Start at the Git repository root. The build-only option prepares the workspace without launching the warehouse. The Python tests cover individual behaviors. The three scripts below them start private ROS masters. Run the scripts one at a time in the sourced terminal.</p>
+<pre>bash scripts/run_ros.sh --build-only
+source ~/uc2_ws/devel/setup.bash
+cd catkin_ws/src/unity_slam_example
+python3 -m pytest -q test/
+python3 test/check_station_navigation.py
+python3 test/check_delivery_action.py
+python3 test/check_obstacle_costmap.py
+python3 test/scenarios.py open_box aisle_tight cross --runs 1</pre>
+<p>The first two integration scripts simulate the action server, so a successful result establishes message ordering and handling. The costmap and scenario checks use the installed planner with simulated inputs. The Unity tests exercise moving assets and physics separately. Only a run with Unity and ROS connected can expose a disagreement between sensor geometry, wheel motion, map alignment and the intended station.</p>
+<p>To rerun the Unity suite, open <strong>Window → General → Test Runner</strong>, select PlayMode and run <code>WarehouseMoverTests</code> with graphics enabled. The earlier headless run without graphics failed when the camera requested asynchronous image readback.</p>
+<h2 id="start">Start the integrated project</h2>
 <p>Use a Windows-drive copy of this branch for Unity. The Windows editor rejected the case-sensitive WSL path. The tested project copy on this machine is <code>D:\UC2-test-pWXQGm</code>. It contains a snapshot of the Unity files. Keep editing the Git checkout and refresh the Windows copy after Unity changes.</p>
 <ol><li>Open the copy in Unity 2021.3.45f2 and select <strong>Assets → Scenes → SimpleWarehouseScene</strong>. Set the ROS connection to ROS1 at <code>127.0.0.1:10000</code>.</li>
 <li>From the repository root in WSL run <code>bash scripts/run_ros.sh</code>. Press Play once, wait for the RViz map and laser, then choose a short <strong>2D Nav Goal</strong>. Restart ROS between Play sessions.</li>
 <li>In a second WSL terminal run <code>source ~/uc2_ws/devel/setup.bash</code>. Keep this terminal for the commands below.</li></ol>
-<details><summary>Use a saved map and AMCL</summary>
+<aside>Use three WSL terminals. Keep the launch process visible in the first. Send commands from the second and observe messages in the third. Source <code>~/uc2_ws/devel/setup.bash</code> in each extra terminal. Commands such as <code>rostopic hz</code> run continuously. Use Ctrl+C in the observing terminal to stop that one command.</aside>
+<h3>What the launch switches change</h3>
+<table><tr><th>Argument to run_ros.sh</th><th>Effect</th></tr>
+<tr><td><code>rviz:=false</code></td><td>Run the ROS graph without the visualization window. Topic and action clients can still connect.</td></tr>
+<tr><td><code>perception:=false</code></td><td>Use raw scans for localization and avoidance. Expect the camera detector, fusion and predicted grid to disappear. Useful for isolating a prediction issue.</td></tr>
+<tr><td><code>map_file:=/path/to/map.yaml</code></td><td>Load a saved occupancy grid with map_server and start AMCL. Omit the argument for live mapping.</td></tr>
+<tr><td><code>transfer_seconds:=0</code></td><td>Advance immediately through loading and unloading. Default is two simulation seconds per transfer.</td></tr>
+<tr><td><code>publish_sim_odom:=false</code></td><td>Disable the Unity TF-to-odometry node. Use this only with another source of <code>/odom</code> for the local planner.</td></tr></table>
+<h3>Use a saved map and AMCL</h3>
 <p>Install the missing AMCL dependency once with <code>sudo apt-get install ros-noetic-amcl ros-noetic-map-server</code>. This session used a temporary extracted package because sudo requested a password.</p>
 <p>Explore the warehouse with live SLAM. When the layout is mapped, save it under a fresh name in the second terminal.</p>
 <pre>mkdir -p ~/.ros/uc2
 rosrun map_server map_saver -f "$HOME/.ros/uc2/warehouse"</pre>
 <p>Stop Play and ROS. From the repository root restart with the map, press Play, then set the robot’s actual starting position and heading with RViz’s <strong>2D Pose Estimate</strong>.</p>
 <pre>bash scripts/run_ros.sh map_file:="$HOME/.ros/uc2/warehouse.yaml"</pre>
-<p>Check the scan against wall outlines. For the accuracy report, align the Unity and map coordinate frames, compare simultaneous positions at the agreed stops, and record the distance error in metres before and after tuning.</p></details>
-<h2>Measure the station routes</h2>
+<p>Check the scan against wall outlines. For the accuracy report, align the Unity and map coordinate frames, compare simultaneous positions at the agreed stops, and record the distance error in metres before and after tuning.</p>
+<h2 id="trace">Follow one goal through the live system</h2>
+<p>Use a point a few metres away on clearly mapped free floor. Before clicking a goal, check that the simulation has a clock, a scan and a position. A topic listed by the master may have a publisher that has yet to send its first message.</p>
+<table><tr><th>Run in the observing terminal</th><th>Expected observation</th></tr>
+<tr><td><code>rosnode list</code></td><td>Look for <code>/move_base</code>, <code>/cmd_vel_guard</code> and <code>/delivery_controller</code>. The map source is either <code>/slam_toolbox</code> or the pair <code>/amcl</code> and <code>/map_server</code>.</td></tr>
+<tr><td><code>rostopic echo -n 2 /clock</code></td><td>Two increasing timestamps while Play is running. A paused Unity session can leave this command waiting.</td></tr>
+<tr><td><code>rostopic hz /scan</code></td><td>Regular laser messages. The prefab schedules 10 scans per simulation second. Wall-time throughput can vary.</td></tr>
+<tr><td><code>rosrun tf tf_echo odom base_link</code></td><td>Continuous robot pose supplied through Unity TF. Turning in place should change yaw.</td></tr>
+<tr><td><code>rosrun tf tf_echo map base_link</code></td><td>Warehouse-relative pose. If the previous query works and this one fails, investigate the map source and the map-to-odom transform.</td></tr>
+<tr><td><code>rostopic echo -n 1 /odom/twist/twist</code></td><td>Measured forward and angular velocity. Near-zero values are expected while stopped.</td></tr></table>
+<h3>Watch a short trip in RViz</h3>
+<ol>
+<li>Use <strong>map</strong> as the fixed frame. Compare the scan points with visible walls and check that the robot footprint lies on free floor. If the entire scan is offset, resolve localization first.</li>
+<li>Select <strong>2D Nav Goal</strong>. Click where the robot centre should stop and drag in the intended final direction. The arrow encodes heading. The separate <strong>2D Pose Estimate</strong> tool tells AMCL where the robot currently is.</li>
+<li>Find <code>/move_base/current_goal</code> and the global route on <code>/move_base/NavfnROS/plan</code>. A path around the shelf end indicates a route exists. The short path on <code>/move_base/DWAPlannerROS/local_plan</code> shows the current local choice. It may keep changing while the global line stays fixed.</li>
+<li>During motion compare <code>/move_base/local_costmap/costmap</code> with <code>/obstacles_predicted</code>. Press M in the Unity Game view for a crossing obstacle. The raw scan follows the current object. The prediction can extend into the aisle ahead of it. After it passes, watch whether the costs clear and forward motion resumes.</li>
+<li>Observe the final turn and read the action result. A successful goal normally reports status 3. Inspect the physical stopping spot and any contact separately.</li>
+</ol>
+<p>To capture the result, start this listener <strong>before</strong> sending the goal. It exits after the next result. The <code>goal_id</code> belongs to a navigation action. The delivery ID belongs to the whole order.</p>
+<pre>rostopic echo -n 1 /move_base/result</pre>
+<h3>How to interpret a changing route</h3>
+<div class="flow"><div>Shelf blocks aisle<span>Global route bends</span></div><b>→</b><div>Cart approaches<span>Local arc changes</span></div><b>→</b><div>Cart clears<span>Forward speed resumes</span></div></div>
+<p>This sequence is one plausible response. A brief wait can be the lowest-cost option. Repeated direction changes with little progress suggest a different problem. Check whether the global plan keeps switching sides, a predicted track persists after the cart leaves, or the wheel drives fail to execute a stable command.</p>
+<h2 id="station">Measure the station routes</h2>
 <p>The original local station file had Storage and A recorded. B and C were empty. A ROS restart invalidates those recordings. Keep the original file by recording the new run under a separate name. Use a fresh name each session.</p>
 <pre>stops="$HOME/.ros/uc2/trial-01.yaml"
 rosrun unity_slam_example station_nav --file "$stops" record storage</pre>
@@ -85,18 +151,65 @@ log="$HOME/.ros/uc2/trial-01.csv"
 rosrun unity_slam_example station_nav --file "$stops" --log "$log" go station_a storage station_b storage station_c storage
 rosrun unity_slam_example station_nav --log "$log" summary</pre>
 <p>Repeat only the six-leg command for each trial. The summary counts successful arrivals over attempted goals and averages successful travel times. A failed leg ends the route. Verify that the robot actually stopped at the intended place.</p>
-<h2>Run a complete order</h2>
+<h3>Review the session before dispatch</h3>
+<pre>rosparam get /run_id
+rosrun unity_slam_example station_nav --file "$stops" list</pre>
+<p>Compare the printed session IDs. Check each pose against the RViz map, including the heading. A valid YAML file can still contain the wrong physical stop. The recording command reads the robot’s current pose, so clicking four different goals and recording all four at the end would save the same location repeatedly.</p>
+<p>The station tool validates every destination before starting. If C is missing, a six-leg request containing C fails before the robot starts toward A. A delivery to A only needs Storage and A. These are separate clients of the same planner, so finish a station test before sending an order.</p>
+<h2 id="delivery">Run a complete order</h2>
 <p>Point the delivery controller at the same file. Watch <code>rostopic echo /delivery/status</code> in another sourced terminal. Send the following request once with the planner idle.</p>
 <pre>rosparam set /delivery_controller/station_file "$stops"
 rostopic pub -1 /delivery/request std_msgs/String '{"data":"{\"id\":\"order-01\",\"destination\":\"station_a\"}"}'</pre>
 <p>Expect pickup at Storage, two seconds loading, travel to A, two seconds unloading and return to Storage. The controller then reports <code>completed</code>. Use a fresh ID for each order. The Unity <strong>Delivery requests</strong> button also accepts explicit coordinates. Manual goals can interrupt an active order.</p>
-<h2>Finish the shared evaluation</h2>
+<h3>Distinguish an order waiting from a robot waiting</h3>
+<p>The queue is a latched snapshot. A new subscriber can read the last published state immediately. The status topic is a sequence of events. Start listening ahead of dispatch to capture the initial response.</p>
+<pre>rostopic echo -n 1 /delivery/queue
+rostopic echo /delivery/status</pre>
+<table><tr><th>Observed event</th><th>Interpretation</th></tr>
+<tr><td><code>rejected</code></td><td>Read the detail field. Check for an old session, an unrecorded destination, duplicate ID, invalid coordinates or a full queue.</td></tr>
+<tr><td><code>queued</code> with no active leg</td><td>Check earlier orders, the simulation clock and availability of the action server. The navigation timeout starts after dispatch.</td></tr>
+<tr><td><code>navigating</code> with repeated coordinates</td><td>Inspect the active stage. Check route availability, velocity commands and actual pose. A blocked robot can keep sending feedback.</td></tr>
+<tr><td><code>loading</code> or <code>unloading</code></td><td>Look at simulation time. Pausing can suspend the transfer while no navigation goal is running.</td></tr>
+<tr><td><code>failed</code> after a manual goal</td><td>The replacement goal may have preempted the action. Check the corresponding move_base result. The controller skips the remaining legs of that order.</td></tr></table>
+<p>To test targeted cancellation on a separate trial, use the exact active or queued ID. A pending request is removed. An active request can emit <code>canceling</code> before the final <code>canceled</code> event. Other queued orders remain eligible.</p>
+<pre>rostopic pub -1 /delivery/cancel std_msgs/String "data: 'order-01'"</pre>
+<h2 id="debug">The robot has a route but stays still</h2>
+<p>Inspect these streams during the same active goal in separate sourced terminals. A single sample taken at the end of the trip can be zero on every topic. Read <code>linear.x</code> and <code>angular.z</code> together. A robot rotating in place has zero forward speed.</p>
+<pre>rostopic echo /cmd_vel_dwa
+rostopic echo /cmd_vel_nav
+rostopic echo /cmd_vel</pre>
+<table><tr><th>First place the signal changes</th><th>Next check</th></tr>
+<tr><td>No global plan</td><td>Check the current goal, map transform, and whether the target cell itself is blocked. Select a known free point to distinguish target placement from a missing map.</td></tr>
+<tr><td>Plan exists, DWA is idle</td><td>Check <code>/odom</code>, the footprint and the local grid. DWA may have no valid candidate or may be finishing a goal. Look for recovery messages in the launch terminal.</td></tr>
+<tr><td>Reverse proposal becomes a turn</td><td>The 0.15 m reverse allowance may be spent. The limiter can replace further reversing with a 0.4 rad/s turn.</td></tr>
+<tr><td>Nonzero <code>/cmd_vel_nav</code> becomes zero</td><td>Check the scan rate, the laser transform and nearby objects. The guard holds on missing or stale scans and can brake for predicted contact.</td></tr>
+<tr><td>Nonzero <code>/cmd_vel</code> but no motion</td><td>In Unity select <code>turtlebot3_manual_config</code> and open AGV Controller → Navigation diagnostics. Check received command count and age, then requested, motor target and measured wheel speeds.</td></tr>
+<tr><td>Wheels spin, pose stays fixed</td><td>Inspect contact with shelves, floor traction and body constraints. Compare the Unity scene with <code>odom → base_link</code> to distinguish physical blockage from stale transforms.</td></tr></table>
+<aside><strong>Worked trace.</strong> Suppose DWA proposes 0.20 m/s and 0.40 rad/s, the reverse limiter passes them through, and the final command is 0.10 m/s and 0.20 rad/s. Both components halved together. That matches the guard’s response to a last clear time of 0.6 s. Verify the obstacle observations before attributing the change to the guard. <a href="project-overview.html#wheels">Reproduce this example in the wheel calculator.</a></aside>
+<h3>When the camera and laser disagree</h3>
+<p>Check <code>rostopic hz /camera/image_raw/compressed</code> and <code>rostopic hz /detections_2d</code> separately. A published detection message may contain an empty list. Compare the camera preview with <code>/obstacles_markers</code> in RViz. If the label appears yet the box is absent, check whether the object intersects the laser plane, whether <code>/obstacles_lidar</code> contains a track and whether camera calibration and transforms are available.</p>
+<p>If a label disappears during a turn while the laser track remains, the object may have left the camera view. If every prediction disappears, check the timestamps on <code>/obstacles</code>. The forecast expires faster than the camera label. More examples are in the <a href="troubleshooting.md">troubleshooting notes</a>.</p>
+<h2 id="report">Finish the shared evaluation</h2>
 <table><tr><th>Unity case</th><th>What to record</th></tr>
 <tr><td>Clear route</td><td>Check pickup, intended station, unloading and return. Record order ID, station, arrival error, travel time and final status.</td></tr>
 <tr><td>Obstacle ahead</td><td>Press M to create crossing traffic. Record the detour or wait, any contact or near miss, and whether the order finished.</td></tr>
 <tr><td>Blocked route</td><td>Block all paths in a test layout. Check that the robot stops and reports failure without falsely completing the delivery.</td></tr></table>
 <p>Combine the navigation CSV, delivery outcomes, localization errors and contact observations in the team report. Repeat the cases after tuning. The final demo should show the full order and return journey.</p>
-<h2>Recovery points</h2>
+<h3>Read a navigation CSV correctly</h3>
+<p>Each attempted station goal produces one row. The station tool logs its own runs. Orders submitted to <code>/delivery/request</code> have a separate status stream. Keep their request IDs and events alongside the station CSV. The following miniature trial is illustrative.</p>
+<table><tr><th>Destination</th><th>Result</th><th>Simulation time</th></tr>
+<tr><td>Station A</td><td>SUCCEEDED</td><td>40 s</td></tr>
+<tr><td>Storage</td><td>SUCCEEDED</td><td>50 s</td></tr>
+<tr><td>Station B</td><td>ABORTED</td><td>30 s</td></tr></table>
+<p>The tool attempted three goals. Two succeeded, giving 66.7% success. The mean successful simulation time is (40 + 50) / 2 = 45 s. The abort ends the sequence. C never received a goal, so it contributes zero attempts. The successful return to Storage counts in the overall figure. For outbound performance, read the per-station rows.</p>
+<p>For position error, subtract the target from the final position and take the Euclidean distance. Offsets of 0.12 m and 0.16 m give 0.20 m. For yaw, use the shortest angle around the circle. A goal of 179° and a final heading of −179° are two degrees apart. A blank final pose means a fresh transform was unavailable. A backward time jump invalidates simulation duration.</p>
+<h3>Keep four outcomes distinct</h3>
+<ul><li><strong>Navigation.</strong> Report successes over attempted goals, mean successful time and position error. Include both simulation and wall time when Unity ran slower than real time.</li>
+<li><strong>Localization.</strong> Compare time-aligned Unity and ROS poses in a common frame. The CSV’s final position comes from ROS itself, so it cannot independently establish AMCL accuracy.</li>
+<li><strong>Delivery.</strong> Count complete orders and separately verify the intended physical drop-off. State how rejected and canceled requests enter the denominator. Preserve the failed stage.</li>
+<li><strong>Avoidance.</strong> Record contact, near misses and interventions even for successful orders. For a fully blocked route, a clean stop and explicit failure are the expected behavior.</li></ul>
+<p>Keep the same start pose, map, heading and obstacle layout when comparing two settings. Change one parameter, restart the stack, record fresh stations and repeat. Use a new log file for each configuration. This makes it possible to tell whether a shorter time came from different steering or simply a shorter route.</p>
+<h2 id="history">Recovery points</h2>
 <p>Local commits in order. The first checkpoint contains the station work that was uncommitted when integration began.</p>
 <table><tr><th>Commit</th><th>Change</th></tr>
 <tr><td><code>4ee5df8</code></td><td>Preserved station code and tests</td></tr>
