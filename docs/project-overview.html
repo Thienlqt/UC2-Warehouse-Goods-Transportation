@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How the warehouse robot works · UC2</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#173440;background:#faf9f5;font:17px/1.55 system-ui,sans-serif}
+main{max-width:960px;padding:24px clamp(16px,4vw,44px) 60px;margin:auto}
+nav,.row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px}
+nav{font-size:14px;font-weight:600;border-bottom:1px solid #b7c9c9;padding-bottom:16px}
+a{color:#096960;text-underline-offset:3px}
+h1,h2{line-height:1.1;letter-spacing:-.035em}
+h1{font:normal clamp(36px,6vw,62px)/1.05 Georgia,serif;margin:40px 0 14px}
+h2{font-size:26px;margin:38px 0 12px}
+p{max-width:76ch;margin:10px 0 16px}
+li{margin-bottom:9px}
+code,pre{font: .9em/1.55 monospace;overflow-wrap:anywhere}
+pre{color:#effaf5;background:#163540;padding:16px;white-space:pre-wrap}
+.flow{display:flex;gap:9px;align-items:center;margin:18px 0}
+.flow div{background:#d6eee7;padding:16px 10px;text-align:center;flex:1;min-width:0;font-weight:600;border-radius:4px}
+.flow span{display:block;font-size:14px;font-weight:400}
+.flow b{color:#067466;font-size:22px}
+.flow .amber{background:#fae4c5}
+figure{margin:20px 0;padding:20px;background:white;border:1px solid #d0dcd8}
+figcaption,small{display:block;color:#475f69;font-size:15px;margin-top:12px}
+.bar{display:grid;grid-template-columns:26% 1fr 4em;gap:10px;align-items:center;margin:10px 0;font-size:15px;font-variant-numeric:tabular-nums}
+.bar i{background:#eef2ef;display:block}
+.bar i:before{content:"";display:block;width:var(--size);background:#117567;height:16px}
+.bar strong{text-align:right}
+table{border-collapse:collapse;width:100%;font-size:16px}
+td,th{text-align:left;vertical-align:top;padding:10px 8px;border-bottom:1px solid #d0dcd8;overflow-wrap:anywhere}
+th{color:#075f57}
+summary{cursor:pointer;color:#096960;font-weight:600}
+details{margin-top:16px}
+svg{display:block;width:100%;height:auto}
+input{width:100%;accent-color:#117567}
+#return-path{flex-direction:row-reverse}
+@media(max-width:650px){#return-path{flex-direction:column}.flow .back{transform:rotate(-90deg)}.flow{flex-direction:column;gap:2px}.flow div{width:100%}.flow b{transform:rotate(90deg)}figure{padding:10px}.bar{grid-template-columns:34% 1fr 3.6em}td,th{padding:8px 4px;font-size:14px}}
+@media print{body{font-size:12pt}figure,.flow,pre,tr{break-inside:avoid}h2{break-after:avoid}*{print-color-adjust:exact}}
+</style>
+<main>
+<nav>UC2 / Warehouse Goods Transportation <a href="integration-guide.html">Run and verify the project →</a></nav>
+<h1>How the warehouse robot works</h1>
+<p>A TurtleBot3 Waffle collects a simulated load at Storage, visits a station and returns. Unity supplies the warehouse and physics. ROS 1 Noetic decides how the robot moves. RViz shows what ROS sees and where it plans to go.</p>
+<h2>Follow a delivery to Station A</h2>
+<div class="flow"><div>Request<span>Join the queue</span></div><b>→</b><div>Storage<span>Load · 2 s</span></div><b>→</b><div>Station A<span>Unload · 2 s</span></div><b>→</b><div>Storage<span>Complete order</span></div></div>
+<p>The delivery controller processes orders in arrival order. It waits for each navigation goal to succeed before continuing. A failed, canceled or timed-out leg ends that order and skips its remaining legs. Cargo handling uses timed stops in simulation.</p>
+<h2>How a destination becomes motion</h2>
+<figure>
+<div class="flow"><div>Unity sensors<span>LiDAR, camera, pose and clock</span></div><b>→</b><div>ROS perception<span>Map, robot pose and moving objects</span></div><b>→</b><div class="amber">move_base<span>Route and steering</span></div></div>
+<div style="text-align:right">↓ <code>/cmd_vel_dwa</code></div>
+<div class="flow" id="return-path"><div>Reverse limit<span>Cap backing distance</span></div><b class="back">←</b><div>Velocity guard<span>Check collisions</span></div><b class="back">←</b><div class="amber">Unity wheels<span>/cmd_vel</span></div></div>
+<figcaption>Read the top row from left to right and follow the lower row back to Unity. Each movement changes the next sensor readings. The two programs exchange ROS messages over TCP port 10000.</figcaption>
+</figure>
+<p><strong>Where am I?</strong> Live SLAM builds the map as the robot moves. With a saved map, AMCL estimates the robot’s position and heading by matching laser scans to known walls and shelves.</p>
+<p><strong>Which aisle?</strong> Navfn plans a route across the warehouse once per second. DWA evaluates short movements ten times per second using a local costmap, a grid that assigns higher costs near obstacles. Maximum planned forward speed is 0.2 m/s.</p>
+<p><strong>Can I keep going?</strong> The velocity guard checks the proposed motion up to 1.2 seconds ahead. It can slow or stop the wheels. A laser scan older than one second also causes it to hold the robot still.</p>
+<h2>Why a crossing box matters</h2>
+<p>LiDAR measures geometry and tracks motion. The camera model recognizes boxes, shelves and stations. ROS matches camera labels to laser tracks. Moving returns are filtered out of the SLAM input so a passing box leaves less of a trail on the map.</p>
+<figure>
+<svg viewBox="0 0 640 218" role="img" aria-label="Top view of a robot crossing a predicted obstacle path. Dark orange is the near-term blocked area, light orange is the later higher-cost area.">
+<defs><pattern id="racks" width="44" height="36" patternUnits="userSpaceOnUse"><rect width="42" height="34" fill="#d8e2e2"/></pattern></defs>
+<path fill="url(#racks)" d="M0 0H310V70H0Z M430 0H640V70H430Z M0 146H310V218H0Z M430 146H640V218H430Z"/>
+<rect x="348" y="20" width="44" height="178" fill="#f9dfba"/>
+<rect x="348" y="20" width="44" height="88" fill="#e99e65"/>
+<path d="M95 109H606M591 99L606 109 591 119" fill="none" stroke="#117567" stroke-width="3" stroke-dasharray="8 4"/>
+<rect x="44" y="88" width="48" height="42" rx="9" fill="#173440"/>
+<path d="M62 100L75 109 62 118" fill="none" stroke="white" stroke-width="3"/>
+<rect id="box" x="348" y="95" width="44" height="28" rx="3" fill="#973713"/>
+</svg>
+<label for="ahead">Box position in <output id="seconds">1.0</output> seconds</label>
+<input id="ahead" type="range" min="0" max="2" value="1" step="0.2">
+<figcaption>Move the slider to see one constant-speed prediction. The dashed line shows the intended route. ROS blocks the first 0.8 seconds of projected motion and penalizes the later path up to 2 seconds. This example illustrates the timing.</figcaption>
+</figure>
+<script>
+const slider = document.getElementById('ahead');
+function update() {
+  document.getElementById('seconds').value = slider.valueAsNumber.toFixed(1);
+  document.getElementById('box').setAttribute('y', 20 + 75 * slider.valueAsNumber);
+}
+slider.addEventListener('input', update);
+update();
+</script>
+<h2>How long did the benchmark routes take?</h2>
+<figure>
+<strong>Reported time to goal in seconds</strong>
+<div class="bar"><span>Box in path</span><i style="--size:31.200000000000003%"></i><strong>39 s</strong></div>
+<div class="bar"><span>Crossing box</span><i style="--size:35.2%"></i><strong>44 s</strong></div>
+<div class="bar"><span>Narrow aisle</span><i style="--size:36.800000000000004%"></i><strong>46 s</strong></div>
+<div class="bar"><span>Tight aisle</span><i style="--size:69.60000000000001%"></i><strong>87 s</strong></div>
+<div class="bar"><span>Busy traffic</span><i style="--size:100%"></i><strong>125 s</strong></div>
+<figcaption>October 2026 ROS scenario benchmarks, three trials per scene. All five scenarios reached the goal in 3/3 trials. Scene lengths and layouts differ. These figures describe synthetic test routes. <a href="obstacle_avoidance.md">Benchmark tables</a></figcaption>
+</figure>
+<p>The tight aisle left just 0.14 m of closest clearance. The separate overtaking and sweeping scenarios recorded contact even when the robot reached the goal. Track contact and arrival separately in the final demo.</p>
+<h2>Where to read the code</h2>
+<table><tr><th>Question</th><th>Starting point</th></tr>
+<tr><td>Which nodes run?</td><td><a href="../catkin_ws/src/unity_slam_example/launch/unity_slam_example.launch">ROS launch file</a></td></tr>
+<tr><td>What controls steering?</td><td><a href="../catkin_ws/src/unity_slam_example/config/move_base.yaml">Planner and costmap settings</a></td></tr>
+<tr><td>How are orders handled?</td><td><a href="../catkin_ws/src/unity_slam_example/unity_slam_example/delivery_controller.py">Delivery controller</a></td></tr>
+<tr><td>How does the robot move?</td><td><a href="../UnityProject/Assets/Scripts/AGVController.cs">Unity wheel controller</a></td></tr></table>
+<p><a href="media/rviz_path_planning_demo.gif">Watch route planning</a> · <a href="media/obstacle_avoidance_demo.gif">Watch assisted driving</a></p>
+</main>
+</html>
