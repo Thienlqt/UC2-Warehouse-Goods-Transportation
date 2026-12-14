@@ -4,6 +4,7 @@
        Unity publishes /clock, /tf (odom -> base_footprint -> ...), /scan and the camera. -->
   <arg name="params_file" default="$(find unity_slam_example)/config/move_base.yaml"
        doc="move_base parameters for the Unity robot"/>
+  <arg name="map_file" default="" doc="Absolute path to saved map YAML. Empty starts live SLAM."/>
   <arg name="rviz" default="true"/>
   <arg name="perception" default="true"
        doc="Camera + lidar obstacle detection (boxes, labels, confidence)"/>
@@ -18,7 +19,15 @@
   <node pkg="ros_tcp_endpoint" type="default_server_endpoint.py" name="server_endpoint"
         args="--wait" output="screen" respawn="true"/>
 
-  <node pkg="slam_toolbox" type="async_slam_toolbox_node" name="slam_toolbox" output="screen">
+  <!-- Only one localization source may publish map to odom. -->
+  <group if="$(eval arg('map_file') != '')">
+    <node pkg="map_server" type="map_server" name="map_server" args="&quot;$(arg map_file)&quot;" required="true"/>
+    <node pkg="amcl" type="amcl" name="amcl" required="true">
+      <rosparam command="load" file="$(find unity_slam_example)/config/amcl.yaml"/>
+      <remap from="scan" to="/scan_static" if="$(arg perception)"/>
+    </node>
+  </group>
+  <node unless="$(eval arg('map_file') != '')" pkg="slam_toolbox" type="async_slam_toolbox_node" name="slam_toolbox" output="screen">
     <rosparam command="load" file="$(find unity_slam_example)/config/slam_toolbox.yaml"/>
     <!-- With perception, map the scan without moving tracks (lidar_obstacles), so a moving box
          leaves no trail in /map that would block the global planner. -->
