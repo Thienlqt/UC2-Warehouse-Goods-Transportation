@@ -109,25 +109,35 @@ def parse_launch_file(launch_path):
 
     target_nodes = {"move_base", "reverse_limit", "cmd_vel_guard", "teleop_assist", "delivery_controller"}
     nodes = {}
-    for node_elem in root.iter("node"):
-        name = node_elem.attrib.get("name") or node_elem.attrib.get("type")
-        if name not in target_nodes:
-            continue
-        params = {}
-        for p in node_elem.findall("param"):
-            pname = p.attrib.get("name")
-            if pname:
-                params[pname] = p.attrib.get("value", "")
-        remaps = [
-            {"from": r.attrib.get("from", ""), "to": r.attrib.get("to", "")}
-            for r in node_elem.findall("remap")
-        ]
-        nodes[name] = {
-            "pkg": node_elem.attrib.get("pkg", ""),
-            "type": node_elem.attrib.get("type", ""),
-            "params": params,
-            "remaps": remaps,
-        }
+
+    def _walk_baseline(elem):
+        for child in elem:
+            if child.tag == "group":
+                cond = child.attrib.get("if", "")
+                if "scratch_policy" in cond and "!=" in cond:
+                    continue
+                _walk_baseline(child)
+            elif child.tag == "node":
+                name = child.attrib.get("name") or child.attrib.get("type")
+                if name not in target_nodes or name in nodes:
+                    continue
+                params = {}
+                for p in child.findall("param"):
+                    pname = p.attrib.get("name")
+                    if pname:
+                        params[pname] = p.attrib.get("value", "")
+                remaps = [
+                    {"from": r.attrib.get("from", ""), "to": r.attrib.get("to", "")}
+                    for r in child.findall("remap")
+                ]
+                nodes[name] = {
+                    "pkg": child.attrib.get("pkg", ""),
+                    "type": child.attrib.get("type", ""),
+                    "params": params,
+                    "remaps": remaps,
+                }
+
+    _walk_baseline(root)
 
     move_base_remaps = nodes.get("move_base", {}).get("remaps", [])
     move_base_to_dwa = any(
@@ -175,6 +185,7 @@ def build_run_manifest(
     map_mode="known_empty_grid",
     map_file="",
     run_options=None,
+    navigation_mode="baseline",
 ):
     """Build a complete Step 1 run manifest capturing code revision, launch, map, and configs."""
     repo_root = os.path.abspath(repo_root)
@@ -195,10 +206,13 @@ def build_run_manifest(
         abs_path = os.path.join(repo_root, rel_path)
         key_files[rel_path] = sha256_file(abs_path)
 
+    map_path = os.path.join(repo_root, map_file) if map_file else ""
+    if map_path and not os.path.isfile(map_path):
+        raise FileNotFoundError(map_path)
     map_record = {
         "mode": map_mode,
         "map_file": map_file,
-        "map_file_sha256": sha256_file(map_file) if map_file and os.path.isfile(map_file) else "",
+        "map_file_sha256": sha256_file(map_path) if map_path else "",
         "scenario_default_grid": {
             "frame_id": "map",
             "resolution": 0.05,
@@ -210,6 +224,7 @@ def build_run_manifest(
 
     return {
         "schema_version": SCHEMA_VERSION,
+        "navigation_mode": navigation_mode,
         "created_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "git": git_info(repo_root),
         "environment": {
@@ -247,14 +262,21 @@ def verify_manifest(manifest, repo_root):
     if not git.get("commit"):
         errors.append("git.commit is empty")
 
+    nav_mode = manifest.get("navigation_mode", "baseline")
     launch = manifest.get("launch", {})
-    if not launch.get("command_path_preserved"):
+    if nav_mode == "baseline" and not launch.get("command_path_preserved"):
         errors.append("launch.command_path_preserved is False")
     launch_path = launch.get("path", "")
     if not launch_path or not os.path.isfile(os.path.join(repo_root, launch_path)):
         errors.append(f"Launch file missing: {launch_path}")
     elif sha256_file(os.path.join(repo_root, launch_path)) != launch.get("sha256"):
         errors.append(f"Launch file sha256 mismatch: {launch_path}")
+
+    map_record = manifest.get("map", {})
+    if map_record.get("map_file"):
+        path = os.path.join(repo_root, map_record["map_file"])
+        if not os.path.isfile(path) or sha256_file(path) != map_record.get("map_file_sha256"):
+            errors.append(f"Map file missing or sha256 mismatch: {path}")
 
     configs = manifest.get("configs", {})
     for rel_path in CONFIG_FILES:

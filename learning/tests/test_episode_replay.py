@@ -127,3 +127,12 @@ def test_episode_rejects_ground_truth_leakage(tmp_path):
             {},
             {},
         )
+
+
+def test_future_labels_use_simulation_time_when_decisions_are_irregular(tmp_path):
+    writer = EpisodeWriter(str(tmp_path), _base_meta())
+    for t in (0.0, 0.12, 0.32, 0.41, 0.61):
+        writer.append_step(t, t, {}, classify_command_stages(None, None, None, None, t), {}, {})
+    writer.finalize()
+    labels = writer.labels[0]["future_states"]
+    assert [(x["horizon_s"], x["dt_actual_s"]) for x in labels] == [(0.4, 0.41), (0.6, 0.61)]

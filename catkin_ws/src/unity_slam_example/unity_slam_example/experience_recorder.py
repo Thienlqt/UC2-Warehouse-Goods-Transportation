@@ -11,7 +11,7 @@ import time
 import rospy
 from geometry_msgs.msg import PoseStamped, Twist
 from move_base_msgs.msg import MoveBaseActionResult
-from nav_msgs.msg import Odometry, Path
+from nav_msgs.msg import OccupancyGrid, Odometry, Path
 from sensor_msgs.msg import LaserScan
 from std_msgs.msg import String
 from tf2_ros import Buffer, TransformException, TransformListener
@@ -38,9 +38,12 @@ _ensure_learning_on_path()
 
 from uc2_learning.data.episode import (  # noqa: E402
     EpisodeWriter,
+    SCHEMA_VERSION_RL,
     classify_command_stages,
     make_command_stage,
 )
+from uc2_learning.data.map_record import EpisodeMaps  # noqa: E402
+from uc2_learning.env.observations import encode_frame_128  # noqa: E402
 
 
 def _wrap_angle(angle):
@@ -110,10 +113,16 @@ class RosExperienceRecorder:
         stale_threshold_s=0.25,
         pipeline_delay_max_s=0.05,
         buffer_len=200,
+        navigation_mode=None,
     ):
         self.stale_threshold_s = float(stale_threshold_s)
         self.pipeline_delay_max_s = float(pipeline_delay_max_s)
-        self.writer = EpisodeWriter(output_dir, episode_meta)
+        self.navigation_mode = str(navigation_mode or episode_meta.get("navigation_mode", "baseline"))
+        meta = dict(episode_meta)
+        meta["navigation_mode"] = self.navigation_mode
+        meta.setdefault("schema_version", SCHEMA_VERSION_RL)
+        self._maps = EpisodeMaps()
+        self.writer = EpisodeWriter(output_dir, meta)
 
         self._lock = threading.Lock()
         self._buffers = {
@@ -122,6 +131,7 @@ class RosExperienceRecorder:
             "route": deque(maxlen=buffer_len),
             "goal": deque(maxlen=buffer_len),
             "obstacles": deque(maxlen=buffer_len),
+            "map": deque(maxlen=20),
             "cmd_vel_dwa": deque(maxlen=buffer_len),
             "cmd_vel_rl": deque(maxlen=buffer_len),
             "cmd_vel_nav": deque(maxlen=buffer_len),
@@ -149,6 +159,7 @@ class RosExperienceRecorder:
             rospy.Subscriber("/move_base/NavfnROS/plan", Path, self._on_plan, queue_size=5),
             rospy.Subscriber("/move_base_simple/goal", PoseStamped, self._on_goal, queue_size=5),
             rospy.Subscriber("/obstacles", Detection3DArray, self._on_obstacles, queue_size=10),
+            rospy.Subscriber("/map", OccupancyGrid, self._on_map, queue_size=2),
             rospy.Subscriber("/cmd_vel_dwa", Twist, lambda m: self._on_twist("cmd_vel_dwa", m), queue_size=20),
             rospy.Subscriber("/cmd_vel_rl", Twist, lambda m: self._on_twist("cmd_vel_rl", m), queue_size=20),
             rospy.Subscriber("/cmd_vel_nav", Twist, lambda m: self._on_twist("cmd_vel_nav", m), queue_size=20),
@@ -243,10 +254,24 @@ class RosExperienceRecorder:
         payload = {"status": int(msg.status.status), "text": str(msg.status.text)}
         self._push("move_base_result", acq, payload)
 
+    def _on_map(self, msg):
+        import numpy as np
+
+        acq = msg.header.stamp.to_sec()
+        grid = np.asarray(msg.data, dtype=np.int8).reshape((msg.info.height, msg.info.width))
+        payload = {
+            "frame_id": msg.header.frame_id,
+            "resolution": float(msg.info.resolution),
+            "width": int(msg.info.width),
+            "height": int(msg.info.height),
+            "origin_xy": [float(msg.info.origin.position.x), float(msg.info.origin.position.y)],
+            "grid": grid,
+        }
+        self._push("map", acq, payload)
+
     def _latest_at_or_before(self, key, decision_sim_time):
         with self._lock:
             buf = self._buffers[key]
-            total_seq = self._seq_counts[key]
             chosen = None
             for entry in reversed(buf):
                 acq_t, rec_t, rec_mono, payload, seq = entry
@@ -256,7 +281,7 @@ class RosExperienceRecorder:
                     continue
                 chosen = entry
                 break
-            return chosen, total_seq
+            return chosen, chosen[4] if chosen else 0
 
     def _lookup_tf_at_or_before(self, target, source, decision_sim_time):
         for stamp in (rospy.Time.from_sec(decision_sim_time), rospy.Time(0)):
@@ -310,6 +335,7 @@ class RosExperienceRecorder:
         route_e, _ = self._latest_at_or_before("route", sim_t)
         goal_e, _ = self._latest_at_or_before("goal", sim_t)
         obs_e, _ = self._latest_at_or_before("obstacles", sim_t)
+        map_e, _ = self._latest_at_or_before("map", sim_t)
         res_e, _ = self._latest_at_or_before("move_base_result", sim_t)
 
         def _meta_for(entry):
@@ -370,15 +396,50 @@ class RosExperienceRecorder:
             chosen_speed_fraction=None,
             stale_threshold_s=self.stale_threshold_s,
             pipeline_delay_max_s=self.pipeline_delay_max_s,
+            navigation_mode=self.navigation_mode,
         )
 
-        norm_feats = _compute_normalized_features(
-            scan_payload,
-            odom_payload,
-            route_summary,
-            command_stages["dwa_proposal"],
-            self._prev_guarded,
-        )
+        map_payload = map_e[3] if map_e else None
+        schema_ver = self.writer.meta.get("schema_version", SCHEMA_VERSION_RL)
+        norm_feats = None
+        if (
+            schema_ver == SCHEMA_VERSION_RL
+            and scan_payload is not None
+            and odom_payload is not None
+            and map_to_base is not None
+            and odom_to_base is not None
+            and goal_payload is not None
+        ):
+            try:
+                vec128 = encode_frame_128(
+                    scan_ranges=scan_payload["ranges"],
+                    odom_vx=odom_payload["vx"],
+                    odom_wz=odom_payload["wz"],
+                    robot_pose_map=(map_to_base["x"], map_to_base["y"], map_to_base["yaw"]),
+                    goal_pose_map=(goal_payload["x"], goal_payload["y"], goal_payload["yaw"]),
+                    tracks_odom=obs_payload["boxes"],
+                    robot_pose_odom=(odom_to_base["x"], odom_to_base["y"], odom_to_base["yaw"]),
+                    prev_guarded_cmd=self._prev_guarded,
+                    angle_min=scan_payload["angle_min"],
+                    angle_increment=scan_payload["angle_increment"],
+                    range_min=scan_payload["range_min"],
+                    range_max=scan_payload["range_max"],
+                )
+                norm_feats = vec128.tolist()
+            except ValueError:
+                norm_feats = None
+        if norm_feats is None and schema_ver == "1.0":
+            norm_feats = _compute_normalized_features(
+                scan_payload,
+                odom_payload,
+                route_summary,
+                command_stages["dwa_proposal"],
+                self._prev_guarded,
+            )
+
+        map_meta = None
+        if map_payload is not None and schema_ver == SCHEMA_VERSION_RL:
+            map_meta = self._maps.record(map_payload, map_e[4], map_to_base, goal_payload)
 
         observation = {
             "observation_timestamp": sim_t,
@@ -391,6 +452,9 @@ class RosExperienceRecorder:
             },
             "route": route_summary,
             "goal": goal_payload,
+            "map_update": map_meta,
+            "baseline_only": schema_ver != SCHEMA_VERSION_RL or norm_feats is None,
+            "full_observation_available": norm_feats is not None and "ego_map_zlib" in (map_meta or {}),
             "tracked_boxes": obs_payload["boxes"],
             "normalized_features": norm_feats,
             "messages_meta": {
@@ -400,14 +464,15 @@ class RosExperienceRecorder:
                 "route": _meta_for(route_e),
                 "goal": _meta_for(goal_e),
                 "obstacles": _meta_for(obs_e),
+                "map": _meta_for(map_e),
             },
         }
 
         progress_m = 0.0
-        if goal_payload and odom_payload:
+        if goal_payload and map_to_base:
             cur_goal_dist = math.hypot(
-                goal_payload["x"] - odom_payload["x"],
-                goal_payload["y"] - odom_payload["y"],
+                goal_payload["x"] - map_to_base["x"],
+                goal_payload["y"] - map_to_base["y"],
             )
             if self._prev_goal_dist is not None:
                 progress_m = float(self._prev_goal_dist - cur_goal_dist)
@@ -479,6 +544,7 @@ def main():
     output_dir = rospy.get_param("~output_dir", "/tmp/uc2_episode")
     period = float(rospy.get_param("~decision_period_s", 0.1))
     episode_meta = {
+        "navigation_mode": rospy.get_param("~navigation_mode", "baseline"),
         "episode_id": rospy.get_param("~episode_id", "ros_episode_0"),
         "parent_scenario_id": rospy.get_param("~parent_scenario_id", "ros_live"),
         "split": rospy.get_param("~split", "historical"),

@@ -6,9 +6,9 @@ navigation_mode: baseline
 rl_navigation:
   enabled: false
   deadline_ms: 75.0
-  max_vel_x: 0.20
+  max_vel_x: 0.35
   min_vel_x: -0.05
-  max_vel_theta: 0.50
+  max_vel_theta: 0.70
 
 experience_recorder:
   decision_period_s: 0.1

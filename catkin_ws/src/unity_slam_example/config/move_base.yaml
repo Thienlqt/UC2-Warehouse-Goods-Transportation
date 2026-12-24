@@ -89,22 +89,20 @@ NavfnROS:
   use_dijkstra: true            # Dijkstra rather than A*
   visualize_potential: false
 
-# Conservative forward limit for Unity; its controller clamps turns to 0.5 rad/s.
+# Match the ROS command limits in the Unity controller and headless learning simulator.
 DWAPlannerROS:
-  max_vel_trans: 0.2
+  max_vel_trans: 0.35
   # DWA accepts a candidate if either minimum is met. Zero here also admits
   # tiny in-place turns below min_vel_theta, which can stall Unity's wheels.
   min_vel_trans: 0.03
-  max_vel_x: 0.2
+  max_vel_x: 0.35
   min_vel_x: -0.05               # back away slowly; cmd_vel_guard checks it
   max_vel_y: 0.0
   min_vel_y: 0.0
-  max_vel_theta: 0.5
+  max_vel_theta: 0.7
   min_vel_theta: 0.2
-  # DWA samples only velocities reachable within one 0.1 s cycle at these limits. 2.5 m/s^2 lets
-  # every cycle pick any speed up to max_vel_x; Unity's wheel drives ramp physically. At 0.5, a
-  # robot that had slowed near an obstacle could sample at most 0.05 m/s: trajectories 0.1 m
-  # long, so it crawled or turned on the spot instead of driving round.
+  # At 10 Hz, DWA can sample up to 0.25 m/s from rest and reach 0.35 m/s
+  # as the robot accelerates. Unity's wheel drives ramp separately.
   acc_lim_x: 2.5
   acc_lim_y: 0.0
   acc_lim_trans: 2.5
@@ -146,7 +144,7 @@ DWAPlannerROS:
 # rotate_recovery (not in recovery_behaviors above) reads this legacy namespace even when DWA is
 # the local planner. If you add it back, keep its turn rate within the Unity controller's limit.
 TrajectoryPlannerROS:
-  max_vel_theta: 0.5
+  max_vel_theta: 0.7
   min_in_place_vel_theta: 0.2
   acc_lim_theta: 2.5
   yaw_goal_tolerance: 0.25

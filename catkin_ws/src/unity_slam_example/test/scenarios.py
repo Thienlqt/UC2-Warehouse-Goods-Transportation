@@ -74,6 +74,18 @@ SCENES = {
     # Ten carts roaming warehouse aisles from a seed (busy_traffic): the robot crosses the whole
     # floor among them. Traffic waits do not count as stalls (stall_report).
     'busy': dict(goal=BUSY_GOAL, boxes=BUSY_BOXES, traffic=dict(carts=10), limit=240.0),
+    # Hard static escape & detour scenes matching uc2_learning/env/traffic.py:
+    'dead_end': dict(
+        goal=(-2.5, 2.5),
+        boxes=[(1.2, 0.0, 0.1, 0.9), (0.0, 0.9, 1.2, 0.1), (0.0, -0.9, 1.2, 0.1)],
+        limit=120.0,
+    ),
+    'blocked_aisle': dict(
+        goal=(8.0, 0.0),
+        boxes=[(4.0, 0.0, 0.4, 0.7), (4.0, 2.2, 2.5, 0.4), (4.0, -2.2, 2.5, 0.4),
+               (4.0, 4.2, 6.0, 0.05), (4.0, -4.2, 6.0, 0.05)],
+        limit=120.0,
+    ),
 }
 
 LAUNCH = """<launch>
@@ -83,10 +95,10 @@ LAUNCH = """<launch>
     <rosparam command="load" file="{config}/move_base_predicted.yaml"/>
     <remap from="cmd_vel" to="cmd_vel_dwa"/>
   </node>
-  <node pkg="unity_slam_example" type="reverse_limit" name="reverse_limit"/>
-  <node pkg="unity_slam_example" type="cmd_vel_guard" name="cmd_vel_guard">
-    <param name="robot_radius" value="{radius}"/>
+  <node pkg="unity_slam_example" type="reverse_limit" name="reverse_limit">
+    {reverse_remap}
   </node>
+  {guard}
   <node pkg="unity_slam_example" type="tf_odometry" name="unity_tf_odometry"/>
   <rosparam command="load" file="{config}/perception.yaml"/>
   <node pkg="unity_slam_example" type="predicted_obstacles" name="predicted_obstacles"/>
@@ -97,6 +109,9 @@ LAUNCH = """<launch>
   {slam}
 </launch>
 """
+GUARD_NODE = """<node pkg="unity_slam_example" type="cmd_vel_guard" name="cmd_vel_guard">
+    <param name="robot_radius" value="{radius}"/>
+  </node>"""
 PERCEPTION = """<node pkg="unity_slam_example" type="lidar_obstacles" name="lidar_obstacles"/>
   <node pkg="unity_slam_example" type="obstacle_fusion" name="obstacle_fusion"/>"""
 # --slam: slam_toolbox maps /scan_static and publishes map -> odom, as in the launch file.
@@ -346,7 +361,8 @@ def classify_stalls(trace, cmd_trace, goal, tolerance=GOAL_TOLERANCE, speed=STAL
     }
 
 
-def run_trial(name, port, rate, perception, limit, seed=0, slam=False, scan_seed=0, record_dir=''):
+def run_trial(name, port, rate, perception, limit, seed=0, slam=False, scan_seed=0, record_dir='',
+              scan_map=False, guard=True):
     """One trial on its own ROS master; returns a result dict."""
     os.environ['ROS_MASTER_URI'] = 'http://localhost:%d' % port
     import rospkg
@@ -369,6 +385,8 @@ def run_trial(name, port, rate, perception, limit, seed=0, slam=False, scan_seed
     launch = os.path.join(work, 'trial.launch')
     with open(launch, 'w') as f:
         f.write(LAUNCH.format(config=config, radius=RADIUS,
+                              reverse_remap='' if guard else '<remap from="cmd_vel_nav" to="cmd_vel"/>',
+                              guard=GUARD_NODE.format(radius=RADIUS) if guard else '',
                               perception=PERCEPTION if perception else '',
                               slam=SLAM.format(config=config) if slam else ''))
     roslaunch = subprocess.Popen(['roslaunch', '-p', str(port), launch], stdout=log, stderr=log,
@@ -416,6 +434,8 @@ def run_trial(name, port, rate, perception, limit, seed=0, slam=False, scan_seed
                 cmd_latest[stage] = (float(msg.linear.x), float(msg.angular.z), now_s, now_m)
                 if stage == 'grd':
                     state['cmd'] = (float(msg.linear.x), float(msg.angular.z))
+                    if not guard:
+                        cmd_latest['nav'] = cmd_latest['grd']
 
         def movers_now(elapsed):
             return state['movers'] if traffic else movers_at(scene, elapsed)
@@ -458,7 +478,8 @@ def run_trial(name, port, rate, perception, limit, seed=0, slam=False, scan_seed
                 'scene': name,
                 'seed': int(seed),
                 'scan_noise_seed': int(scan_seed),
-                'map': {'mode': 'slam' if slam else 'known_empty_grid', 'resolution': 0.05},
+                'map': {'mode': 'slam' if slam else ('scan_built' if scan_map else 'known_empty_grid'),
+                        'resolution': 0.05},
                 'source_simulator': 'scenarios_py',
                 'software_revision': _git_short_commit(),
                 'model_hashes': {'ppo_policy': '', 'world_model': ''},
@@ -489,13 +510,25 @@ def run_trial(name, port, rate, perception, limit, seed=0, slam=False, scan_seed
         grid.info.origin.position.x = grid.info.origin.position.y = -10.0
         grid.info.origin.orientation.w = 1.0
         grid.data = [0] * (600 * 400)
-        if not slam:
+        scan_occ_map = None
+        if scan_map and not slam:
+            learning_dir = os.path.abspath(
+                os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', '..', '..', '..', 'learning'))
+            if os.path.isdir(learning_dir) and learning_dir not in sys.path:
+                sys.path.insert(0, learning_dir)
+            from uc2_learning.env.maps import OccupancyMap
+            scan_occ_map = OccupancyMap(-10.0, -10.0, 600, 400, resolution=0.05, initial_value=-1)
+            grid.header.stamp = rospy.Time.from_sec(base)
+            grid.data = scan_occ_map.grid.ravel().tolist()
+            map_pub.publish(grid)
+        elif not slam:
             map_pub.publish(grid)
 
         def world_loop():
             """Robot motion and TF at 50 Hz, a 360-ray scan at 10 Hz, in simulation time."""
             last = next_scan = sim_now()
             last_traffic = [last]           # traffic steps at the scan rate (10 Hz)
+            scan_count = 0
             while not stop.is_set():
                 time.sleep(0.01 / max(rate, 0.1))
                 now = sim_now()
@@ -545,6 +578,14 @@ def run_trial(name, port, rate, perception, limit, seed=0, slam=False, scan_seed
                 scan.angle_increment = math.radians(1)
                 scan.range_min, scan.range_max, scan.scan_time = 0.12, 100.0, 0.1
                 scan_pub.publish(scan)
+                if scan_occ_map is not None:
+                    scan_count += 1
+                    if scan_count == 1 or scan_count % 5 == 0:
+                        scan_occ_map.update_from_scan(
+                            state['x'], state['y'], state['yaw'], ranges, max_ray_range=12.0)
+                        grid.header.stamp = stamp
+                        grid.data = scan_occ_map.grid.ravel().tolist()
+                        map_pub.publish(grid)
         threading.Thread(target=world_loop, daemon=True).start()
 
         time.sleep(6.0 / rate)          # costmaps, perception and the predicted grid settle
@@ -567,8 +608,11 @@ def run_trial(name, port, rate, perception, limit, seed=0, slam=False, scan_seed
         }
         last_rec_sim_t = None
 
+        next_decision = state['t0']
         while sim_now() - state['t0'] < limit:
-            time.sleep(0.1 / rate)
+            # Include recorder work in each period instead of adding it to every sleep.
+            next_decision = max(next_decision + 0.1, sim_now())
+            time.sleep(max(0.0, next_decision - sim_now()) / rate)
             now_s = sim_now()
             elapsed = now_s - state['t0']
             x, y, yaw, movers = state['x'], state['y'], state['yaw'], movers_now(elapsed)
@@ -719,8 +763,9 @@ def run_trial(name, port, rate, perception, limit, seed=0, slam=False, scan_seed
                 'limit': limit,
                 'perception': perception,
                 'slam': slam,
+                'guard': guard,
                 'robot_radius': RADIUS,
-                'map_mode': 'slam' if slam else 'known_empty_grid',
+                'map_mode': 'slam' if slam else ('scan_built' if scan_map else 'known_empty_grid'),
                 'git_commit': _git_short_commit(),
             },
             **cmd_counts,
@@ -756,12 +801,16 @@ def main():
     parser.add_argument('--limit', type=float, default=100.0, help='simulation seconds per trial')
     parser.add_argument('--no-perception', action='store_true',
                         help='scan-only avoidance (the launch file\'s perception:=false)')
+    parser.add_argument('--no-guard', action='store_true',
+                        help='bypass cmd_vel_guard (zero-guard dependence test)')
     parser.add_argument('--seed', type=int, default=0,
                         help='traffic seed of the first run; run k uses seed + k')
     parser.add_argument('--scan-seed', type=int, default=0,
                         help='scan noise seed of the first run; run k uses scan-seed + k')
     parser.add_argument('--slam', action='store_true',
                         help='map with slam_toolbox (on /scan_static) instead of a known map')
+    parser.add_argument('--scan-map', action='store_true',
+                        help='build and publish /map incrementally from /scan instead of empty grid')
     parser.add_argument('--jsonl', default='',
                         help='append one JSON record per trial to this JSONL path')
     parser.add_argument('--record-dir', default='',
@@ -771,7 +820,8 @@ def main():
     args = parser.parse_args()
     if args.trial:
         result = run_trial(args.trial, args.port, args.rate, not args.no_perception, args.limit,
-                           args.seed, args.slam, args.scan_seed, args.record_dir)
+                           args.seed, args.slam, args.scan_seed, args.record_dir, args.scan_map,
+                           guard=not args.no_guard)
         print('RESULT ' + json.dumps(_sanitize_json(result), allow_nan=False), flush=True)
         return
     unknown = [s for s in args.scenes if s not in SCENES]
@@ -779,6 +829,8 @@ def main():
         parser.error('unknown scene(s) %s; choose from %s' % (unknown, ', '.join(SCENES)))
     if args.slam and args.no_perception:
         parser.error('--slam maps /scan_static, which needs perception')
+    if args.slam and args.scan_map:
+        parser.error('--slam and --scan-map are mutually exclusive')
 
     jsonl_handle = None
     if args.jsonl:
@@ -802,8 +854,12 @@ def main():
                            '--seed', str(t_seed), '--scan-seed', str(s_seed)]
                 if args.no_perception:
                     command.append('--no-perception')
+                if args.no_guard:
+                    command.append('--no-guard')
                 if args.slam:
                     command.append('--slam')
+                if args.scan_map:
+                    command.append('--scan-map')
                 if args.record_dir:
                     ep_dir = (args.record_dir if total_jobs == 1
                               else os.path.join(args.record_dir, '%s_run%d_seed%d' % (scene, run, t_seed)))
@@ -835,7 +891,7 @@ def main():
                     'config': {'rate': args.rate, 'limit': args.limit,
                                'perception': not args.no_perception, 'slam': args.slam,
                                'robot_radius': RADIUS,
-                               'map_mode': 'slam' if args.slam else 'known_empty_grid',
+                               'map_mode': 'slam' if args.slam else ('scan_built' if args.scan_map else 'known_empty_grid'),
                                'git_commit': _git_short_commit()},
                 }
                 result['run_order'] = run_order

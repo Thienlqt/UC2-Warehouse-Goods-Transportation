@@ -24,7 +24,7 @@ def test_build_and_verify_manifest(tmp_path):
     assert manifest["launch"]["command_path_preserved"] is True
     assert manifest["launch"]["args"]["rviz"]["default"] == "true"
     assert manifest["map"]["mode"] == "known_empty_grid"
-    assert manifest["configs"]["move_base"]["params"]["DWAPlannerROS"]["max_vel_x"] == 0.2
+    assert manifest["configs"]["move_base"]["params"]["DWAPlannerROS"]["max_vel_x"] == 0.35
     assert manifest["configs"]["perception"]["params"]["predicted_obstacles"]["horizon"] == 2.0
     assert manifest["configs"]["learning"]["params"]["navigation_mode"] == "baseline"
     assert manifest["configs"]["learning"]["params"]["rl_navigation"]["enabled"] is False
@@ -45,3 +45,13 @@ def test_verify_manifest_detects_tampering(tmp_path):
     errors = verify_manifest(manifest, repo_root)
     assert any("move_base" in err for err in errors)
     assert any("command_path_preserved" in err for err in errors)
+
+
+def test_manifest_detects_changed_map(tmp_path):
+    path = tmp_path / "map.yaml"
+    path.write_text("resolution: 0.05")
+    root = default_repo_root()
+    manifest = build_run_manifest(repo_root=root, map_file=str(path))
+    assert not verify_manifest(manifest, root)
+    path.write_text("resolution: 0.10")
+    assert any("Map file" in err for err in verify_manifest(manifest, root))

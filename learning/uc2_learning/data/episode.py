@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from bisect import bisect_left
 import json
 import math
 import os
@@ -9,6 +10,7 @@ import os
 from uc2_learning.data.splits import assert_no_ground_truth_in_observation
 
 SCHEMA_VERSION = "1.0"
+SCHEMA_VERSION_RL = "2.0"
 FUTURE_HORIZONS_S = (0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0)
 
 REQUIRED_EPISODE_META_KEYS = (
@@ -78,29 +80,52 @@ def classify_command_stages(
     chosen_speed_fraction=None,
     stale_threshold_s=0.25,
     pipeline_delay_max_s=0.05,
+    navigation_mode="baseline",
+    raw_action=None,
+    scaled_request=None,
 ):
-    """Classify DWA -> selected -> reverse_limit -> guard command stages and ambiguity."""
+    """Classify baseline (DWA) or RL command stages and ambiguity."""
     dwa_s = dwa if dwa is not None else make_command_stage(missing=True)
     sel_s = selected if selected is not None else make_command_stage(missing=True)
     nav_s = nav if nav is not None else make_command_stage(missing=True)
     grd_s = guarded if guarded is not None else make_command_stage(missing=True)
 
+    mode = str(navigation_mode or "baseline").lower()
     reasons = []
-    for name, stage in (("dwa_proposal", dwa_s), ("reverse_limited_twist", nav_s), ("guarded_cmd_vel", grd_s)):
-        if stage["missing"]:
-            reasons.append(f"{name}_missing")
-        elif stage["age"] is not None and stage["age"] > stale_threshold_s:
-            reasons.append(f"{name}_stale({stage['age']:.3f}s)")
+    if mode == "rl":
+        req_stage = sel_s if not sel_s["missing"] else nav_s
+        for name, stage in (("rl_proposal", sel_s), ("guarded_cmd_vel", grd_s)):
+            if stage["missing"]:
+                reasons.append(f"{name}_missing")
+            elif stage["age"] is not None and stage["age"] > stale_threshold_s:
+                reasons.append(f"{name}_stale({stage['age']:.3f}s)")
+        req_m = req_stage.get("receipt_mono")
+        grd_m = grd_s.get("receipt_mono")
+        if req_m is not None and grd_m is not None:
+            if req_m > grd_m + 1e-6:
+                reasons.append("pipeline_order_inverted_rl_after_guard")
+            if (grd_m - req_m) > pipeline_delay_max_s:
+                reasons.append(f"pipeline_delay_exceeded({grd_m - req_m:.3f}s)")
+    else:
+        for name, stage in (
+            ("dwa_proposal", dwa_s),
+            ("reverse_limited_twist", nav_s),
+            ("guarded_cmd_vel", grd_s),
+        ):
+            if stage["missing"]:
+                reasons.append(f"{name}_missing")
+            elif stage["age"] is not None and stage["age"] > stale_threshold_s:
+                reasons.append(f"{name}_stale({stage['age']:.3f}s)")
 
-    dwa_m = dwa_s.get("receipt_mono")
-    nav_m = nav_s.get("receipt_mono")
-    grd_m = grd_s.get("receipt_mono")
-    if dwa_m is not None and nav_m is not None and dwa_m > nav_m + 1e-6:
-        reasons.append("pipeline_order_inverted_dwa_after_nav")
-    if nav_m is not None and grd_m is not None and nav_m > grd_m + 1e-6:
-        reasons.append("pipeline_order_inverted_nav_after_guard")
-    if dwa_m is not None and grd_m is not None and (grd_m - dwa_m) > pipeline_delay_max_s:
-        reasons.append(f"pipeline_delay_exceeded({grd_m - dwa_m:.3f}s)")
+        dwa_m = dwa_s.get("receipt_mono")
+        nav_m = nav_s.get("receipt_mono")
+        grd_m = grd_s.get("receipt_mono")
+        if dwa_m is not None and nav_m is not None and dwa_m > nav_m + 1e-6:
+            reasons.append("pipeline_order_inverted_dwa_after_nav")
+        if nav_m is not None and grd_m is not None and nav_m > grd_m + 1e-6:
+            reasons.append("pipeline_order_inverted_nav_after_guard")
+        if dwa_m is not None and grd_m is not None and (grd_m - dwa_m) > pipeline_delay_max_s:
+            reasons.append(f"pipeline_delay_exceeded({grd_m - dwa_m:.3f}s)")
 
     match_ambiguous = bool(reasons)
     dwa_stopped = (
@@ -110,15 +135,18 @@ def classify_command_stages(
     )
     dwa_no_forward = not dwa_s["missing"] and abs(dwa_s["vx"]) < 0.02
     reverse_limit_active = (
-        not match_ambiguous
+        mode != "rl"
+        and not match_ambiguous
         and dwa_s["vx"] < -1e-4
         and abs(nav_s["vx"] - dwa_s["vx"]) > 1e-3
     )
+    compare_stage = (nav_s if not nav_s["missing"] else sel_s) if mode == "rl" else nav_s
     guard_intervened = (
         not match_ambiguous
+        and not compare_stage["missing"]
         and (
-            abs(grd_s["vx"] - nav_s["vx"]) > 1e-3
-            or abs(grd_s["wz"] - nav_s["wz"]) > 1e-3
+            abs(grd_s["vx"] - compare_stage["vx"]) > 1e-3
+            or abs(grd_s["wz"] - compare_stage["wz"]) > 1e-3
         )
     )
 
@@ -134,7 +162,15 @@ def classify_command_stages(
     )
 
     return {
+        "navigation_mode": mode,
+        "raw_action": None if raw_action is None else [float(raw_action[0]), float(raw_action[1])],
+        "scaled_request": (
+            None
+            if scaled_request is None
+            else {"vx": float(scaled_request[0]), "wz": float(scaled_request[1])}
+        ),
         "dwa_proposal": dwa_s,
+        "rl_proposal": sel_s,
         "chosen_speed_fraction": None if chosen_speed_fraction is None else float(chosen_speed_fraction),
         "proposed_twist": proposed_twist,
         "reverse_limited_twist": nav_s,
@@ -152,6 +188,59 @@ def classify_command_stages(
         "dwa_no_forward": bool(dwa_no_forward),
         "reverse_limit_active": bool(reverse_limit_active),
         "guard_intervened": bool(guard_intervened),
+    }
+
+
+def reconstruct_v2_from_v1_step(step, prev_guarded_cmd=(0.0, 0.0)):
+    """Reconstruct a Step 11 128-D observation vector from a recorded step if inputs exist."""
+    from uc2_learning.env.observations import encode_frame_128
+
+    obs = step.get("observation") or {}
+    missing = []
+    scan = obs.get("scan")
+    odom = obs.get("odom")
+    tf = obs.get("tf") or {}
+    map_to_base = tf.get("map_to_base")
+    odom_to_base = tf.get("odom_to_base")
+    goal = obs.get("goal")
+
+    if not isinstance(scan, dict) or not scan.get("ranges"):
+        missing.append("scan")
+    if not isinstance(odom, dict) or odom.get("vx") is None or odom.get("wz") is None:
+        missing.append("odom")
+    if not isinstance(map_to_base, dict) or any(k not in map_to_base for k in ("x", "y", "yaw")):
+        missing.append("tf.map_to_base")
+    if not isinstance(odom_to_base, dict) or any(k not in odom_to_base for k in ("x", "y", "yaw")):
+        missing.append("tf.odom_to_base")
+    if not isinstance(goal, dict) or any(k not in goal or goal[k] is None for k in ("x", "y", "yaw")):
+        missing.append("goal")
+
+    if missing:
+        return {"reconstructed": False, "baseline_only": True, "missing_fields": missing}
+
+    try:
+        vec = encode_frame_128(
+            scan_ranges=scan["ranges"],
+            odom_vx=odom["vx"],
+            odom_wz=odom["wz"],
+            robot_pose_map=(map_to_base["x"], map_to_base["y"], map_to_base["yaw"]),
+            goal_pose_map=(goal["x"], goal["y"], goal["yaw"]),
+            tracks_odom=obs.get("tracked_boxes") or (),
+            robot_pose_odom=(odom_to_base["x"], odom_to_base["y"], odom_to_base["yaw"]),
+            prev_guarded_cmd=prev_guarded_cmd,
+            angle_min=float(scan.get("angle_min", 0.0)),
+            angle_increment=float(scan.get("angle_increment", math.radians(1))),
+            range_min=float(scan.get("range_min", 0.12)),
+            range_max=float(scan.get("range_max", 100.0)),
+        )
+    except Exception as exc:
+        return {"reconstructed": False, "baseline_only": True, "missing_fields": [str(exc)]}
+
+    return {
+        "reconstructed": True,
+        "baseline_only": False,
+        "schema_version": SCHEMA_VERSION_RL,
+        "vector_128": vec.tolist(),
     }
 
 
@@ -245,13 +334,18 @@ class EpisodeWriter:
                     "missing": False,
                 }
 
-        # Populate future_states in the separate label stream
+        # Scheduling jitter must not turn a 0.2 s label into the second
+        # following decision when that decision actually arrived much later.
+        times = [row["decision_sim_time"] for row in self.labels]
         for k in range(n):
             t0 = self.labels[k]["decision_sim_time"]
             futures = []
             for h in FUTURE_HORIZONS_S:
-                idx = k + int(round(h / period))
-                if idx < n:
+                target = t0 + h
+                idx = bisect_left(times, target, lo=k + 1)
+                if idx > k + 1 and (idx == n or target - times[idx - 1] < times[idx] - target):
+                    idx -= 1
+                if idx < n and abs(times[idx] - target) <= period / 2 + 1e-6:
                     lbl = self.labels[idx]
                     futures.append(
                         {

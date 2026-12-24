@@ -59,6 +59,7 @@ def verify_episode(episode_dir):
     stalls = 0
     contacts = 0
 
+    map_sequence = None
     for step, label in zip(steps, labels):
         did = step["decision_id"]
         sim_t = float(step["decision_sim_time"])
@@ -73,6 +74,19 @@ def verify_episode(episode_dir):
 
         obs = step["observation"]
         assert_no_ground_truth_in_observation(obs)
+        update = obs.get("map_update") or {}
+        if "map_sequence" in update:
+            if "grid_int8_zlib" in update:
+                map_sequence = update["map_sequence"]
+            if map_sequence != update["map_sequence"]:
+                raise ValueError(f"Missing map snapshot at step {did}")
+        if obs.get("full_observation_available"):
+            from uc2_learning.data.map_record import decode_ego_map
+            from uc2_learning.env.observations import VECTOR_DIM
+
+            if len(obs.get("normalized_features") or []) != VECTOR_DIM:
+                raise ValueError(f"Invalid observation vector at step {did}")
+            decode_ego_map(update)
 
         for stream_name, m in (obs.get("messages_meta") or {}).items():
             if not m.get("missing", True):
@@ -119,11 +133,13 @@ def verify_episode(episode_dir):
         if populated == 0:
             raise ValueError("measured_next_velocity was not populated on any step")
 
-    if len(labels) >= 3 and not labels[0].get("future_states"):
+    if len(labels) >= 3 and not any(row.get("future_states") for row in labels):
         raise ValueError("future_states not populated in labels.jsonl")
 
     return {
         "episode_id": meta["episode_id"],
+        "schema_version": meta.get("schema_version", "1.0"),
+        "navigation_mode": meta.get("navigation_mode", "baseline"),
         "scene": meta["scene"],
         "split": meta["split"],
         "seed": meta["seed"],
@@ -151,12 +167,16 @@ def replay_episode(episode_dir):
 
 
 def trace_command(step):
-    """Extract a structured trace from DWA proposal to measured next velocity."""
+    """Extract a structured trace from proposal (DWA or RL) to measured next velocity."""
     cmd = step["command_stages"]
     return {
         "decision_id": step["decision_id"],
         "sim_time": step["decision_sim_time"],
+        "navigation_mode": cmd.get("navigation_mode", "baseline"),
+        "raw_action": cmd.get("raw_action"),
+        "scaled_request": cmd.get("scaled_request"),
         "dwa_proposal": cmd["dwa_proposal"],
+        "rl_proposal": cmd.get("rl_proposal"),
         "chosen_speed_fraction": cmd.get("chosen_speed_fraction"),
         "proposed_twist": cmd.get("proposed_twist"),
         "reverse_limited_twist": cmd["reverse_limited_twist"],
@@ -188,13 +208,21 @@ def format_command_trace(step):
     flags = []
     if t["match_ambiguous"]:
         flags.append("AMBIGUOUS:" + ",".join(t["ambiguity_reasons"]))
-    if t["dwa_stopped"]:
+    if t["dwa_stopped"] and t["navigation_mode"] != "rl":
         flags.append("DWA_STOP")
     if t["reverse_limit_active"]:
         flags.append("REV_LIMIT")
     if t["guard_intervened"]:
         flags.append("GUARD_INTERVENED")
     flag_str = " [" + " ".join(flags) + "]" if flags else ""
+    if t["navigation_mode"] == "rl":
+        rl_stage = t["rl_proposal"] or t["proposed_twist"]
+        return (
+            f"step={t['decision_id']:04d} t={t['sim_time']:.2f}s "
+            f"rl={_fmt_vw(rl_stage)} "
+            f"guard={_fmt_vw(t['guarded_cmd_vel'])} -> "
+            f"next_meas={_fmt_vw(t['measured_next_velocity'])}{flag_str}"
+        )
     return (
         f"step={t['decision_id']:04d} t={t['sim_time']:.2f}s "
         f"dwa={_fmt_vw(t['dwa_proposal'])}{frac_str} "
