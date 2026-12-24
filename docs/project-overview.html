@@ -141,7 +141,7 @@ output{font-weight:bold;color:#096960;font-variant-numeric:tabular-nums}
 <figcaption>Follow the arrows from Unity sensors through ROS to the wheels. Each movement changes the next sensor readings. The two programs exchange ROS messages over TCP port 10000.</figcaption>
 </figure>
 <p><strong>Where am I?</strong> Live SLAM builds the map as the robot moves. With a saved map, AMCL estimates the robot’s position and heading by matching laser scans to known walls and shelves.</p>
-<p><strong>Which aisle?</strong> Navfn plans a route across the warehouse once per second. DWA evaluates short movements ten times per second using a local costmap, a grid that assigns higher costs near obstacles. Maximum planned forward speed is 0.2 m/s.</p>
+<p><strong>Which aisle?</strong> Navfn plans a route across the warehouse once per second. DWA evaluates short movements ten times per second using a local costmap, a grid that assigns higher costs near obstacles. Maximum planned forward speed is 0.35 m/s.</p>
 <p><strong>Can I keep going?</strong> The velocity guard checks the proposed motion up to 1.2 seconds ahead. It can slow or stop the wheels. A laser scan older than one second also causes it to hold the robot still.</p>
 <h2 id="sensing">How the robot recognizes a moving box</h2>
 <figure>
@@ -213,7 +213,7 @@ update();
 <p>Navfn uses Dijkstra search on the global costs. Going farther around the end of a rack can cost less than squeezing past an inflated corner. The global planner may traverse unknown space. It has zero fallback tolerance for moving a blocked target to a nearby cell. This matters when a station coordinate accidentally lands inside a shelf.</p>
 <h3>DWA chooses a velocity</h3>
 <p>Every 0.1 s the Dynamic Window Approach looks at velocities reachable from the measured speed given acceleration limits. The configuration requests 15 forward-speed samples, one lateral sample and 20 turn-rate samples. The differential-drive robot cannot slide sideways. DWA simulates each candidate for two seconds, rejects collisions and scores the remaining choices for path following, progress toward the goal and obstacle cost.</p>
-<p>At the 0.2 m/s forward limit, a straight two-second rollout covers only 0.40 m. The global plan supplies direction beyond that distance. The configured path, goal and obstacle weights are 32, 24 and 0.1. Their inputs use different scales, so interpreting those numbers as percentages would give a misleading picture.</p>
+<p>At the 0.35 m/s forward limit, a straight two-second rollout covers up to 0.70 m. The global plan supplies direction beyond that distance. The configured path, goal and obstacle weights are 32, 24 and 0.1. Their inputs use different scales, so interpreting those numbers as percentages would give a misleading picture.</p>
 <figure>
 <svg viewBox="0 0 620 240" role="img" aria-label="Three illustrative candidate paths. Straight ahead intersects a box. A curved path clears the box. A sharper curve moves farther from the planned route.">
 <rect x="255" y="78" width="113" height="86" rx="8" fill="#fae4c5"/>
@@ -239,10 +239,10 @@ update();
 <figure>
 <strong>Try one controller update</strong>
 <p>Set a proposed speed and turn. Then change when the guard predicts contact. The wheel speeds below use the actual prefab dimensions.</p>
-<label for="velocity">Forward speed · <output id="vout">0.20 m/s</output></label>
-<input type="range" min="0" max="0.20" step="0.01" value="0.20" id="velocity">
+<label for="velocity">Linear speed · <output id="vout">0.20 m/s</output></label>
+<input type="range" min="-0.05" max="0.35" step="0.01" value="0.20" id="velocity">
 <label for="turn">ROS turn rate · <output id="wout">0.40 rad/s</output></label>
-<input type="range" min="-0.5" max="0.5" step="0.05" value="0.4" id="turn">
+<input type="range" min="-0.7" max="0.7" step="0.05" value="0.4" id="turn">
 <label for="hit">First predicted contact · <output id="hout">0.7 s</output></label>
 <input type="range" min="1" max="13" step="1" value="7" id="hit">
 <table><tr><th>After guard</th><th>Wheel 1 target</th><th>Wheel 2 target</th></tr>
@@ -291,7 +291,7 @@ showWheels();
 <h2 id="code">How to find your way through the repository</h2>
 <p>Start in <code>scripts/run_ros.sh</code>. The script links the catkin workspace’s <code>src</code> to the project sources, builds the packages, sources the generated environment and runs a launch file. The workspace’s <code>build</code> and <code>devel</code> directories are generated outputs. Change the source files inside the Git checkout.</p>
 <p>Under <code>catkin_ws/src</code>, <code>ROS-TCP-Endpoint</code> bridges Unity messages, <code>uc2_vision_msgs</code> defines the detection formats, and <code>unity_slam_example</code> contains the navigation application. Most files in its <code>nodes/</code> directory are short executable entry points. Follow their imports into the Python package of the same name. Planner plugins themselves come from the installed ROS navigation stack.</p>
-<p>On the Unity side, inspect the scene instance, then the prefab, then C# defaults. Scene overrides take precedence. For example, <code>AGVController.cs</code> declares a default angular limit of 1 rad/s, but the robot prefab sets 0.5 rad/s. The planner uses that lower value.</p>
+<p>Unity applies the navigation limits in <code>AGVController.cs</code>. ROS commands can drive forward up to 0.35 m/s, reverse up to 0.05 m/s and turn up to 0.70 rad/s in either direction. The prefab sets the separate keyboard controls.</p>
 <table><tr><th>Question</th><th>Starting point</th></tr>
 <tr><td>Which nodes run?</td><td><a href="../catkin_ws/src/unity_slam_example/launch/unity_slam_example.launch">ROS launch file</a></td></tr>
 <tr><td>What controls steering?</td><td><a href="../catkin_ws/src/unity_slam_example/config/move_base.yaml">Planner and costmap settings</a></td></tr>

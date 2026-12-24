@@ -86,11 +86,11 @@ recovery, reverse and direction-lock rows were tuned for a busy warehouse in Oct
 | Inflation radius | 0.60 m global, 0.30 m local | Global: Navfn keeps its path about 0.35 m from obstacles. Local: DWA's obstacle cost (measured from the robot's edge) only starts closer than that. Not a guaranteed clearance |
 | Robot radius | 0.25 m | Covers the Unity robot's colliders, including the rear corners 0.238 m from the turning centre (also in `cmd_vel_guard` and `teleop_assist`) |
 | Goal tolerance (`NavfnROS/default_tolerance`) | 0 m | Plan to the clicked goal or fail; never substitute a nearby point |
-| Maximum forward speed | 0.2 m/s | Initial simulation test speed |
-| Maximum turn rate | 0.5 rad/s | Matches the Unity controller limit |
+| Maximum forward speed | 0.35 m/s | ROS navigation command limit |
+| Maximum turn rate | 0.70 rad/s | Matches the Unity ROS command limit |
 | Minimum translating speed (`min_vel_trans`) | 0.03 m/s | Reject barely moving candidates unless they have a useful turn rate |
 | Minimum turn rate (`min_vel_theta`) | 0.2 rad/s | With a positive translating minimum, reject weak in-place turns |
-| Acceleration (`acc_lim_x`, `acc_lim_trans`) | 2.5 m/s² | Every 10 Hz cycle can sample any speed up to the maximum; Unity's wheels ramp physically |
+| Acceleration (`acc_lim_x`, `acc_lim_trans`) | 2.5 m/s² | From rest, the 10 Hz dynamic window can first sample up to 0.25 m/s. Unity's wheels ramp physically. |
 | Turn acceleration (`acc_lim_theta`) | 2.5 rad/s² | Make the minimum turn rate reachable from rest in the 10 Hz dynamic window |
 | DWA prediction horizon (`sim_time`) | 2 s | Evaluate candidate motion against current obstacles |
 | Scoring (`path_distance_bias`, `goal_distance_bias`, `occdist_scale`) | 32, 24, 0.1 | Follow the path vs. head for the goal vs. keep away from obstacles |
@@ -274,7 +274,7 @@ them into `/cmd_vel_nav`, which `cmd_vel_guard` still checks:
   In direct mode (**O**) navigation goals are ignored.
 
 The settings are on the `teleop_assist` node in the launch file: `lookahead` (10 m), `margin`
-(0.2 m), `max_turn` (0.5 rad/s), plus `span_deg`, `turn_gain`, `stop_distance`,
+(0.2 m), `max_turn` (0.70 rad/s in the Unity navigation launch), plus `span_deg`, `turn_gain`, `stop_distance`,
 `slow_distance`, `deviation_weight` and `change_weight` (defaults in
 `unity_slam_example/teleop_assist.py`). RViz's **Assist Heading** arrow shows the direction it
 chose (`/teleop_assist/heading`).
