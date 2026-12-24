@@ -1,0 +1,11 @@
+profile: "apple_silicon"
+device: "auto"
+ppo_device: "cpu"
+world_model_device: "mps"
+fallback_device: "cpu"
+num_envs: 1
+gru_batch_size: 16
+fp32: true
+paths:
+  data_dir: "runs/data"
+  output_dir: "runs/apple_silicon"

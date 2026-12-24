@@ -1,0 +1,10 @@
+profile: "local_cpu"
+device: "cpu"
+fallback_device: "cpu"
+num_envs: 1
+benchmark_num_envs: [1, 2, 4]
+gru_batch_size: 32
+fp32: true
+paths:
+  data_dir: "runs/data"
+  output_dir: "runs/local_cpu"

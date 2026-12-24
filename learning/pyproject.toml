@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "uc2-learning"
+version = "0.1.0"
+description = "Headless RL and world-model training package for UC2 warehouse navigation"
+requires-python = ">=3.10"
+dependencies = [
+  "numpy>=1.24,<3",
+  "PyYAML>=6.0",
+  "gymnasium>=0.29",
+  "torch>=2.1",
+  "stable-baselines3>=2.3",
+  "onnx>=1.15",
+  "onnxruntime>=1.16",
+  "matplotlib>=3.7",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=7.4",
+  "nbformat>=5.9",
+]
+
+[project.scripts]
+uc2-learn = "uc2_learning.run:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["uc2_learning*"]

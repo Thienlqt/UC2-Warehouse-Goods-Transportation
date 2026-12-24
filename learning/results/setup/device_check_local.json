@@ -1,0 +1,58 @@
+{
+  "accelerators": {
+    "cpu_count": 12,
+    "cuda_available": true,
+    "cuda_devices": [
+      {
+        "index": 0,
+        "name": "NVIDIA GeForce RTX 3050 Laptop GPU",
+        "total_memory_mb": 4095
+      }
+    ],
+    "mps_available": false,
+    "nvidia_smi": [
+      {
+        "driver_version": "610.62",
+        "name": "NVIDIA GeForce RTX 3050 Laptop GPU",
+        "vram_mb": 4096
+      }
+    ],
+    "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.31",
+    "python_version": "3.12.14",
+    "torch_cuda_version": "13.2",
+    "torch_version": "2.15.0+cu132"
+  },
+  "all_passed": true,
+  "created_utc": "2026-12-14T19:48:36Z",
+  "fell_back": false,
+  "requested_device": "auto",
+  "resolution_reason": "auto_selected_cuda",
+  "resolved_device": "cuda",
+  "schema_version": "1.0",
+  "self_tests": {
+    "cpu": {
+      "device": "cpu",
+      "elapsed_ms": 6.865,
+      "finite": true,
+      "max_abs_diff_vs_cpu": 0.0,
+      "output_shape": [
+        8,
+        10,
+        32
+      ],
+      "passed": true
+    },
+    "cuda": {
+      "device": "cuda",
+      "elapsed_ms": 704.047,
+      "finite": true,
+      "max_abs_diff_vs_cpu": 3.3974647521972656e-06,
+      "output_shape": [
+        8,
+        10,
+        32
+      ],
+      "passed": true
+    }
+  }
+}

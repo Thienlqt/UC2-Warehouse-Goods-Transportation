@@ -1,0 +1,375 @@
+{
+  "agv_controller_check": {
+    "negates_ros_angular_for_unity_lhs": true,
+    "path": "AGVController.cs",
+    "ros_timeout_s": 0.5,
+    "sign_verified": true,
+    "track_width_m": 0.288,
+    "wheel_radius_m": 0.033,
+    "wheel_speeds_deg_per_s": {
+      "curve_left_(0.10,+0.30)": [
+        98.62,
+        248.63
+      ],
+      "forward_(0.20,0.0)": [
+        347.25,
+        347.25
+      ],
+      "reverse_(-0.05,0.0)": [
+        -86.81,
+        -86.81
+      ],
+      "turn_left_(0.0,+0.50)": [
+        -125.01,
+        125.01
+      ],
+      "turn_right_(0.0,-0.50)": [
+        125.01,
+        -125.01
+      ]
+    }
+  },
+  "created_utc": "2026-12-14T21:53:15Z",
+  "maneuvers": {
+    "braking_guard_wall": {
+      "diff": {
+        "dv_mps": 0.0,
+        "dw_rps": 0.0,
+        "dx_m": 0.0,
+        "dy_m": 0.0,
+        "dyaw_rad": 0.0
+      },
+      "python": {
+        "displacement_m": 0.3366,
+        "final_guarded_v": 0.0,
+        "final_guarded_w": 0.0,
+        "final_v": 0.0003,
+        "final_w": 0.0,
+        "final_x": 2.9866,
+        "final_y": 0.0,
+        "final_yaw": 0.0,
+        "first_guard_intervention_s": 1.0,
+        "steps": 45
+      },
+      "ros": {
+        "displacement_m": 0.3366,
+        "final_guarded_v": 0.0,
+        "final_guarded_w": 0.0,
+        "final_v": 0.0003,
+        "final_w": 0.0,
+        "final_x": 2.9866,
+        "final_y": 0.0,
+        "final_yaw": 0.0,
+        "first_guard_intervention_s": 1.0,
+        "mean_guard_delay_ms": 0.83,
+        "odom_v": 0.0003,
+        "odom_w": 0.0
+      }
+    },
+    "curved_left": {
+      "diff": {
+        "dv_mps": 0.0,
+        "dw_rps": 0.0,
+        "dx_m": 0.0,
+        "dy_m": 0.0,
+        "dyaw_rad": 0.0
+      },
+      "python": {
+        "displacement_m": 0.3968,
+        "final_guarded_v": 0.15,
+        "final_guarded_w": 0.3,
+        "final_v": 0.15,
+        "final_w": 0.3,
+        "final_x": 0.3647,
+        "final_y": 0.1564,
+        "final_yaw": 0.816,
+        "first_guard_intervention_s": null,
+        "steps": 30
+      },
+      "ros": {
+        "displacement_m": 0.3968,
+        "final_guarded_v": 0.15,
+        "final_guarded_w": 0.3,
+        "final_v": 0.15,
+        "final_w": 0.3,
+        "final_x": 0.3647,
+        "final_y": 0.1564,
+        "final_yaw": 0.816,
+        "first_guard_intervention_s": null,
+        "mean_guard_delay_ms": 0.75,
+        "odom_v": 0.1433,
+        "odom_w": 0.2867
+      }
+    },
+    "curved_right": {
+      "diff": {
+        "dv_mps": 0.0,
+        "dw_rps": 0.0,
+        "dx_m": 0.0,
+        "dy_m": 0.0,
+        "dyaw_rad": 0.0
+      },
+      "python": {
+        "displacement_m": 0.3968,
+        "final_guarded_v": 0.15,
+        "final_guarded_w": -0.3,
+        "final_v": 0.15,
+        "final_w": -0.3,
+        "final_x": 0.3647,
+        "final_y": -0.1564,
+        "final_yaw": -0.816,
+        "first_guard_intervention_s": null,
+        "steps": 30
+      },
+      "ros": {
+        "displacement_m": 0.3968,
+        "final_guarded_v": 0.15,
+        "final_guarded_w": -0.3,
+        "final_v": 0.15,
+        "final_w": -0.3,
+        "final_x": 0.3647,
+        "final_y": -0.1564,
+        "final_yaw": -0.816,
+        "first_guard_intervention_s": null,
+        "mean_guard_delay_ms": 0.87,
+        "odom_v": 0.1442,
+        "odom_w": -0.2885
+      }
+    },
+    "in_place_left": {
+      "diff": {
+        "dv_mps": 0.0,
+        "dw_rps": 0.0,
+        "dx_m": 0.0,
+        "dy_m": 0.0,
+        "dyaw_rad": 0.0
+      },
+      "python": {
+        "displacement_m": 0.0,
+        "final_guarded_v": 0.0,
+        "final_guarded_w": 0.5,
+        "final_v": 0.0,
+        "final_w": 0.5,
+        "final_x": 0.0,
+        "final_y": 0.0,
+        "final_yaw": 1.36,
+        "first_guard_intervention_s": null,
+        "steps": 30
+      },
+      "ros": {
+        "displacement_m": 0.0,
+        "final_guarded_v": 0.0,
+        "final_guarded_w": 0.5,
+        "final_v": 0.0,
+        "final_w": 0.5,
+        "final_x": 0.0,
+        "final_y": 0.0,
+        "final_yaw": 1.36,
+        "first_guard_intervention_s": null,
+        "mean_guard_delay_ms": 0.74,
+        "odom_v": 0.0,
+        "odom_w": 0.4729
+      }
+    },
+    "in_place_right": {
+      "diff": {
+        "dv_mps": 0.0,
+        "dw_rps": 0.0,
+        "dx_m": 0.0,
+        "dy_m": 0.0,
+        "dyaw_rad": 0.0
+      },
+      "python": {
+        "displacement_m": 0.0,
+        "final_guarded_v": 0.0,
+        "final_guarded_w": -0.5,
+        "final_v": 0.0,
+        "final_w": -0.5,
+        "final_x": 0.0,
+        "final_y": 0.0,
+        "final_yaw": -1.36,
+        "first_guard_intervention_s": null,
+        "steps": 30
+      },
+      "ros": {
+        "displacement_m": 0.0,
+        "final_guarded_v": 0.0,
+        "final_guarded_w": -0.5,
+        "final_v": 0.0,
+        "final_w": -0.5,
+        "final_x": 0.0,
+        "final_y": 0.0,
+        "final_yaw": -1.36,
+        "first_guard_intervention_s": null,
+        "mean_guard_delay_ms": 0.84,
+        "odom_v": 0.0,
+        "odom_w": -0.469
+      }
+    },
+    "reverse": {
+      "diff": {
+        "dv_mps": 0.0,
+        "dw_rps": 0.0,
+        "dx_m": 0.0,
+        "dy_m": 0.0,
+        "dyaw_rad": 0.0
+      },
+      "python": {
+        "displacement_m": 0.186,
+        "final_guarded_v": -0.05,
+        "final_guarded_w": 0.0,
+        "final_v": -0.05,
+        "final_w": 0.0,
+        "final_x": -0.186,
+        "final_y": 0.0,
+        "final_yaw": 0.0,
+        "first_guard_intervention_s": null,
+        "steps": 40
+      },
+      "ros": {
+        "displacement_m": 0.186,
+        "final_guarded_v": -0.05,
+        "final_guarded_w": 0.0,
+        "final_v": -0.05,
+        "final_w": 0.0,
+        "final_x": -0.186,
+        "final_y": 0.0,
+        "final_yaw": 0.0,
+        "first_guard_intervention_s": null,
+        "mean_guard_delay_ms": 0.96,
+        "odom_v": -0.0478,
+        "odom_w": 0.0
+      }
+    },
+    "straight": {
+      "diff": {
+        "dv_mps": 0.0,
+        "dw_rps": 0.0,
+        "dx_m": 0.0,
+        "dy_m": 0.0,
+        "dyaw_rad": 0.0
+      },
+      "python": {
+        "displacement_m": 0.544,
+        "final_guarded_v": 0.2,
+        "final_guarded_w": 0.0,
+        "final_v": 0.2,
+        "final_w": 0.0,
+        "final_x": 0.544,
+        "final_y": 0.0,
+        "final_yaw": 0.0,
+        "first_guard_intervention_s": null,
+        "steps": 30
+      },
+      "ros": {
+        "displacement_m": 0.544,
+        "final_guarded_v": 0.2,
+        "final_guarded_w": 0.0,
+        "final_v": 0.2,
+        "final_w": 0.0,
+        "final_x": 0.544,
+        "final_y": 0.0,
+        "final_yaw": 0.0,
+        "first_guard_intervention_s": null,
+        "mean_guard_delay_ms": 0.79,
+        "odom_v": 0.1855,
+        "odom_w": 0.0
+      }
+    }
+  },
+  "recorded_episode_replay": {
+    "episode_id": "cross_s0_scan0",
+    "final_pos_error_m": 0.1167,
+    "final_yaw_error_rad": 0.0027,
+    "scan_sector_rmse_norm": 0.0478,
+    "scene": "cross",
+    "steps_replayed": 418,
+    "v_rmse_mps": 0.0035,
+    "w_rmse_rps": 0.0065
+  },
+  "schema_version": "1.0",
+  "unity_live_calibration": "prefab_replay_only",
+  "unity_replay": {
+    "braking_guard_wall": {
+      "default_peak_m_rad": [
+        0.03227,
+        0.01309
+      ],
+      "distance_after_first_reduction_m": {
+        "predicted": 0.15442,
+        "unity": 0.15597
+      },
+      "passed": true,
+      "peak_m_rad": [
+        0.00313,
+        0.01309
+      ]
+    },
+    "curved_left": {
+      "default_peak_m_rad": [
+        0.09698,
+        0.41942
+      ],
+      "passed": true,
+      "peak_m_rad": [
+        0.00601,
+        0.03766
+      ]
+    },
+    "curved_right": {
+      "default_peak_m_rad": [
+        0.10275,
+        0.44656
+      ],
+      "passed": true,
+      "peak_m_rad": [
+        0.00819,
+        0.0648
+      ]
+    },
+    "in_place_left": {
+      "default_peak_m_rad": [
+        0.0021,
+        0.62186
+      ],
+      "passed": true,
+      "peak_m_rad": [
+        0.0021,
+        0.02492
+      ]
+    },
+    "in_place_right": {
+      "default_peak_m_rad": [
+        0.00517,
+        0.6163
+      ],
+      "passed": true,
+      "peak_m_rad": [
+        0.00517,
+        0.02473
+      ]
+    },
+    "reverse": {
+      "default_peak_m_rad": [
+        0.00901,
+        0.0066
+      ],
+      "passed": true,
+      "peak_m_rad": [
+        0.00169,
+        0.0066
+      ]
+    },
+    "straight": {
+      "default_peak_m_rad": [
+        0.03227,
+        0.01548
+      ],
+      "passed": true,
+      "peak_m_rad": [
+        0.00454,
+        0.01548
+      ]
+    }
+  }
+}

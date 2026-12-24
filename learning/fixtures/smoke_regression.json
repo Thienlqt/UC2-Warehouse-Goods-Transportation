@@ -1,0 +1,32 @@
+{
+  "schema_version": "1.0",
+  "description": "Small deterministic regression fixture bundled with uc2_learning (no Unity or ROS required).",
+  "hosted_baseline_label": "Python approximation",
+  "local_ros_baseline_label": "local_ros_baseline",
+  "simulator": {
+    "dt_physics": 0.02,
+    "dt_decision": 0.1,
+    "motor_lag_s": 0.3,
+    "scan_rays": 360,
+    "range_noise_m": 0.01,
+    "robot_radius_m": 0.25
+  },
+  "action_bounds": {
+    "max_vel_x": 0.35,
+    "min_vel_x": -0.05,
+    "max_vel_theta": 0.70
+  },
+  "split_seed_samples": {
+    "historical": [0, 14],
+    "train": [100, 799],
+    "validation": [800, 899],
+    "test": [900, 929]
+  },
+  "local_ros_reference_summary": {
+    "source": "learning/results/baseline/benchmark_report.md",
+    "busy_reached": "15/15",
+    "busy_mean_time_s": 117.21,
+    "busy_runs_with_stall_over_3s": 2,
+    "busy_min_mover_clearance_m": 0.115
+  }
+}

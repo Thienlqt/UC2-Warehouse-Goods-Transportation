@@ -1,0 +1,45 @@
+experiment_name: "evaluation"
+seed: 11
+baseline_label: "Python approximation"
+splits_config: "configs/splits.yaml"
+headless: true
+render_mode: null
+tracking: "disabled"
+enabled_stages:
+  - "config"
+all_stages:
+  - "config"
+  - "ppo"
+  - "collect"
+  - "world_model"
+  - "plan_eval"
+  - "export"
+device: "cpu"
+num_envs: 1
+
+budget:
+  max_steps: 50000
+  max_epochs: 1
+  max_wall_seconds: 1800
+  min_free_disk_mb: 256
+
+paths:
+  data_dir: "runs/data"
+  output_dir: "runs/evaluation"
+
+feature_schema:
+  version: "2.0"
+  vector_dim: 128
+  frame_stack: 4
+  map_shape: [4, 64, 64]
+
+simulator:
+  dt_physics: 0.02
+  dt_decision: 0.1
+  motor_lag_s: 0.3
+  scan_rays: 360
+  range_noise_m: 0.01
+  robot_radius_m: 0.25
+  max_vel_x: 0.35
+  min_vel_x: -0.05
+  max_vel_theta: 0.70

@@ -1,0 +1,10 @@
+profile: "local_rtx3050"
+device: "cuda"
+fallback_device: "cpu"
+num_envs: 2
+gru_batch_size: 32
+gru_batch_size_min: 8
+fp32: true
+paths:
+  data_dir: "runs/data"
+  output_dir: "runs/local_rtx3050"

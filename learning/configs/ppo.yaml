@@ -1,0 +1,58 @@
+experiment_name: "ppo"
+seed: 11
+baseline_label: "Python approximation"
+headless: true
+render_mode: null
+tracking: "disabled"
+enabled_stages:
+  - "config"
+all_stages:
+  - "config"
+  - "ppo"
+  - "collect"
+  - "world_model"
+  - "plan_eval"
+  - "export"
+device: "cpu"
+num_envs: 4
+
+ppo:
+  n_envs: 4
+  n_steps: 512
+  batch_size: 128
+  n_epochs: 5
+  learning_rate: 0.0003
+  gamma: 0.999
+  gae_lambda: 0.95
+  clip_range: 0.2
+  traffic_split: "train"
+  training_seeds: [11, 22, 33]
+  pilot_steps: 100000
+  eval_interval_steps: 25000
+
+budget:
+  max_steps: 100000
+  max_epochs: 5
+  max_wall_seconds: 3600
+  min_free_disk_mb: 512
+
+paths:
+  data_dir: "runs/data"
+  output_dir: "runs/ppo"
+
+feature_schema:
+  version: "2.0"
+  vector_dim: 128
+  frame_stack: 4
+  map_shape: [4, 64, 64]
+
+simulator:
+  dt_physics: 0.02
+  dt_decision: 0.1
+  motor_lag_s: 0.3
+  scan_rays: 360
+  range_noise_m: 0.01
+  robot_radius_m: 0.25
+  max_vel_x: 0.35
+  min_vel_x: -0.05
+  max_vel_theta: 0.70

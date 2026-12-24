@@ -1,0 +1,9 @@
+profile: "kaggle"
+device: "auto"
+fallback_device: "cpu"
+num_envs: 1
+gru_batch_size: 32
+fp32: true
+paths:
+  data_dir: "/kaggle/input/uc2-learning-data"
+  output_dir: "/kaggle/working/uc2_runs"

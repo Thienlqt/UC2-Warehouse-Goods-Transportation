@@ -1,0 +1,10 @@
+profile: "colab"
+device: "auto"
+fallback_device: "cpu"
+num_envs: 1
+gru_batch_size: 32
+fp32: true
+paths:
+  data_dir: "/content/uc2_data"
+  output_dir: "/content/uc2_runs"
+  persistent_dir: "/content/drive/MyDrive/uc2_learning_runs"

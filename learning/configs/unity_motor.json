@@ -1,0 +1,40 @@
+{
+  "response": {
+    "lag": 0.07,
+    "linear_gain": 0.9265,
+    "angular_lag": 1.27,
+    "angular_gain": 0.77589
+  },
+  "limits_mm_mrad": {
+    "braking_guard_wall": [
+      6,
+      29
+    ],
+    "curved_left": [
+      7,
+      58
+    ],
+    "curved_right": [
+      17,
+      98
+    ],
+    "in_place_left": [
+      5,
+      53
+    ],
+    "in_place_right": [
+      10,
+      34
+    ],
+    "reverse": [
+      9,
+      11
+    ],
+    "straight": [
+      12,
+      42
+    ]
+  },
+  "guard_sha256": "2eca505180e078c3f621a647ea478d6b0980dadd9ccd556d45667afc05f14da7",
+  "fit_sha256": "0f5ff18cc9d73ac0c015215826cce1267caed91f49a232b6a5a053ec98546fe1"
+}
