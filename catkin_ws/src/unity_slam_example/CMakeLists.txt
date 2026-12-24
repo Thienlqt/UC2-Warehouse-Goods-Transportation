@@ -17,6 +17,8 @@ catkin_install_python(PROGRAMS
   nodes/station_nav
   nodes/delivery_controller
   nodes/experience_recorder
+  nodes/scratch_navigation
+  nodes/nav_controller_switch
   DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION})
 
 install(DIRECTORY config launch models rviz

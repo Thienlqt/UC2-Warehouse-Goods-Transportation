@@ -1,0 +1,6 @@
+#!/usr/bin/env python3
+"""Run a guard-free scratch PPO checkpoint in the Unity navigation stack."""
+from unity_slam_example.scratch_navigation import main
+
+if __name__ == "__main__":
+    main()

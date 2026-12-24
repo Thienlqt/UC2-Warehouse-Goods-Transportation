@@ -18,6 +18,9 @@ namespace RosSharp.Control
 
         public float maxLinearSpeed = 2; //  m/s
         public float maxRotationalSpeed = 1;//
+        private const float RosMaxLinearSpeed = 0.35f;
+        private const float RosMinLinearSpeed = -0.05f;
+        private const float RosMaxRotationalSpeed = 0.70f;
         public float wheelRadius = 0.033f; //meters
         public float trackWidth = 0.288f; // meters Distance between tyres
         public float forceLimit = 10;
@@ -56,6 +59,15 @@ namespace RosSharp.Control
 
         void Start()
         {
+            InitializeWheels();
+            if (!WheelBodiesReady || !enabled) return;
+            ros = ROSConnection.GetOrCreateInstance();
+            ros.Subscribe<TwistMsg>("cmd_vel", ReceiveROSCmd);
+        }
+
+        // The headless physics fixture also uses this setup without a live ROS connection.
+        private void InitializeWheels()
+        {
             wA1 = wheel1 != null ? wheel1.GetComponent<ArticulationBody>() : null;
             wA2 = wheel2 != null ? wheel2.GetComponent<ArticulationBody>() : null;
             if (!WheelBodiesReady || wA1 == wA2)
@@ -67,8 +79,6 @@ namespace RosSharp.Control
             }
             SetParameters(wA1);
             SetParameters(wA2);
-            ros = ROSConnection.GetOrCreateInstance();
-            ros.Subscribe<TwistMsg>("cmd_vel", ReceiveROSCmd);
         }
 
         void ReceiveROSCmd(TwistMsg cmdVel)
@@ -157,13 +167,13 @@ namespace RosSharp.Control
                 rosLinear = 0f;
                 rosAngular = 0f;
             }
+            rosLinear = Mathf.Clamp(rosLinear, RosMinLinearSpeed, RosMaxLinearSpeed);
+            rosAngular = Mathf.Clamp(rosAngular, -RosMaxRotationalSpeed, RosMaxRotationalSpeed);
             RobotInput(rosLinear, -rosAngular);
         }
 
         private void RobotInput(float speed, float rotSpeed) // m/s and rad/s
         {
-            speed = Mathf.Clamp(speed, -maxLinearSpeed, maxLinearSpeed);
-            rotSpeed = Mathf.Clamp(rotSpeed, -maxRotationalSpeed, maxRotationalSpeed);
             float wheel1Rotation = (speed / wheelRadius);
             float wheel2Rotation = wheel1Rotation;
             float wheelSpeedDiff = ((rotSpeed * trackWidth) / wheelRadius);

@@ -11,6 +11,11 @@
        doc="Camera + lidar obstacle detection (boxes, labels, confidence)"/>
   <arg name="publish_sim_odom" default="true"
        doc="Derive simulated odometry from Unity TF; disable if another node publishes /odom"/>
+  <arg name="scratch_policy" default="" doc="Absolute ONNX path to use guard-free scratch PPO in Unity"/>
+  <arg name="allow_switch" default="true"
+       doc="When scratch_policy is set, run both DWA and PPO behind nav_controller_switch for live toggling"/>
+  <arg name="initial_controller" default="ppo"
+       doc="Starting controller when both DWA and PPO are loaded (ppo or dwa)"/>
 
   <param name="/use_sim_time" value="true"/>
 
@@ -35,48 +40,108 @@
     <param name="scan_topic" value="/scan_static" if="$(arg perception)"/>
   </node>
 
-  <!-- move_base -> /cmd_vel_dwa -> reverse_limit -> /cmd_vel_nav -> cmd_vel_guard -> /cmd_vel
-       (Unity AGVController). -->
-  <node pkg="move_base" type="move_base" name="move_base" output="screen">
-    <rosparam command="load" file="$(arg params_file)"/>
-    <!-- Predicted paths of tracked obstacles (predicted_obstacles, below) in the local costmap. -->
-    <rosparam command="load" file="$(find unity_slam_example)/config/move_base_predicted.yaml"
-              if="$(arg perception)"/>
-    <remap from="cmd_vel" to="cmd_vel_dwa"/>
+  <!-- Mode A: DWA only (no scratch_policy provided) -->
+  <group if="$(eval arg('scratch_policy') == '')">
+    <node pkg="move_base" type="move_base" name="move_base" output="screen">
+      <rosparam command="load" file="$(arg params_file)"/>
+      <rosparam command="load" file="$(find unity_slam_example)/config/move_base_predicted.yaml"
+                if="$(arg perception)"/>
+      <remap from="cmd_vel" to="cmd_vel_dwa"/>
+    </node>
+    <node pkg="unity_slam_example" type="reverse_limit" name="reverse_limit" output="screen">
+      <param name="budget" value="0.15"/>
+      <param name="turn_rate" value="0.4"/>
+    </node>
+    <node pkg="unity_slam_example" type="cmd_vel_guard" name="cmd_vel_guard" output="screen">
+      <param name="robot_radius" value="0.25"/>
+      <param name="time_before_collision" value="1.2"/>
+      <param name="simulation_time_step" value="0.1"/>
+      <param name="min_points" value="6"/>
+      <param name="source_timeout" value="1.0"/>
+      <param name="min_speed" value="0.15"/>
+      <param name="min_confidence" value="0.3"/>
+      <param name="obstacle_timeout" value="0.5"/>
+    </node>
+    <node pkg="unity_slam_example" type="teleop_assist" name="teleop_assist" output="screen">
+      <param name="robot_radius" value="0.25"/>
+      <param name="margin" value="0.2"/>
+      <param name="lookahead" value="10.0"/>
+      <param name="max_turn" value="0.7"/>
+      <param name="min_speed" value="0.15"/>
+      <param name="min_confidence" value="0.3"/>
+      <param name="obstacle_timeout" value="0.5"/>
+    </node>
+    <node pkg="unity_slam_example" type="nav_controller_switch" name="nav_controller_switch" output="screen">
+      <param name="status_only" value="true"/>
+    </node>
+  </group>
+
+  <!-- Mode B: Live switchable DWA + PPO (default when scratch_policy is provided) -->
+  <group if="$(eval arg('scratch_policy') != '' and arg('allow_switch'))">
+    <node pkg="move_base" type="move_base" name="move_base_dwa_node" output="screen">
+      <rosparam command="load" file="$(arg params_file)"/>
+      <rosparam command="load" file="$(find unity_slam_example)/config/move_base_predicted.yaml"
+                if="$(arg perception)"/>
+      <remap from="cmd_vel" to="cmd_vel_dwa"/>
+      <remap from="move_base/goal" to="move_base_dwa/goal"/>
+      <remap from="move_base/cancel" to="move_base_dwa/cancel"/>
+      <remap from="move_base/status" to="move_base_dwa/status"/>
+      <remap from="move_base/feedback" to="move_base_dwa/feedback"/>
+      <remap from="move_base/result" to="move_base_dwa/result"/>
+      <remap from="move_base_simple/goal" to="move_base_dwa_simple/goal"/>
+    </node>
+    <node pkg="unity_slam_example" type="reverse_limit" name="reverse_limit" output="screen">
+      <param name="budget" value="0.15"/>
+      <param name="turn_rate" value="0.4"/>
+    </node>
+    <node pkg="unity_slam_example" type="cmd_vel_guard" name="cmd_vel_guard" output="screen">
+      <param name="robot_radius" value="0.25"/>
+      <param name="time_before_collision" value="1.2"/>
+      <param name="simulation_time_step" value="0.1"/>
+      <param name="min_points" value="6"/>
+      <param name="source_timeout" value="1.0"/>
+      <param name="min_speed" value="0.15"/>
+      <param name="min_confidence" value="0.3"/>
+      <param name="obstacle_timeout" value="0.5"/>
+      <remap from="cmd_vel" to="/cmd_vel_dwa_guarded"/>
+    </node>
+    <node pkg="unity_slam_example" type="teleop_assist" name="teleop_assist" output="screen">
+      <param name="robot_radius" value="0.25"/>
+      <param name="margin" value="0.2"/>
+      <param name="lookahead" value="10.0"/>
+      <param name="max_turn" value="0.7"/>
+      <param name="min_speed" value="0.15"/>
+      <param name="min_confidence" value="0.3"/>
+      <param name="obstacle_timeout" value="0.5"/>
+    </node>
+    <node pkg="unity_slam_example" type="scratch_navigation" name="scratch_navigation"
+          output="screen" required="true">
+      <param name="policy" value="$(arg scratch_policy)"/>
+      <param name="action_name" value="move_base_ppo"/>
+      <param name="cmd_vel_topic" value="/cmd_vel_ppo"/>
+      <param name="simple_goal_topic" value=""/>
+    </node>
+    <node pkg="unity_slam_example" type="nav_controller_switch" name="nav_controller_switch"
+          output="screen" required="true">
+      <param name="initial_mode" value="$(arg initial_controller)"/>
+      <param name="dwa_action" value="move_base_dwa"/>
+      <param name="ppo_action" value="move_base_ppo"/>
+      <param name="dwa_cmd_vel" value="/cmd_vel_dwa_guarded"/>
+      <param name="ppo_cmd_vel" value="/cmd_vel_ppo"/>
+    </node>
+  </group>
+
+  <!-- Mode C: PPO only (when scratch_policy is provided with allow_switch:=false) -->
+  <node if="$(eval arg('scratch_policy') != '' and not arg('allow_switch'))"
+        pkg="unity_slam_example" type="scratch_navigation"
+        name="scratch_navigation" output="screen" required="true">
+    <param name="policy" value="$(arg scratch_policy)"/>
   </node>
-  <!-- DWA reverses all the way to a goal behind the robot; keep each reverse short, then turn. -->
-  <node pkg="unity_slam_example" type="reverse_limit" name="reverse_limit" output="screen">
-    <param name="budget" value="0.15"/>     <!-- metres of reversing before turning in place -->
-    <param name="turn_rate" value="0.4"/>   <!-- rad/s, within the Unity controller limit -->
-  </node>
-  <!-- FIFO delivery requests use move_base's action result before advancing to the next stop. -->
-  <node pkg="unity_slam_example" type="delivery_controller" name="delivery_controller"
-        output="screen">
+  <!-- Both controllers implement the same action API used by the delivery queue. -->
+  <node pkg="unity_slam_example" type="delivery_controller" name="delivery_controller" output="screen">
     <param name="transfer_seconds" value="$(arg transfer_seconds)"/>
     <param name="max_pending" value="50"/>
     <param name="goal_timeout" value="300.0"/>
-  </node>
-  <node pkg="unity_slam_example" type="cmd_vel_guard" name="cmd_vel_guard" output="screen">
-    <param name="robot_radius" value="0.25"/>  <!-- keep equal to the costmaps' robot_radius -->
-    <param name="time_before_collision" value="1.2"/>
-    <param name="simulation_time_step" value="0.1"/>
-    <param name="min_points" value="6"/>
-    <param name="source_timeout" value="1.0"/>
-    <!-- Moving tracks from /obstacles (perception); keep equal to predicted_obstacles. -->
-    <param name="min_speed" value="0.15"/>
-    <param name="min_confidence" value="0.3"/>
-    <param name="obstacle_timeout" value="0.5"/>
-  </node>
-  <!-- Assisted keyboard driving (Unity first-person drive, P): /cmd_vel_teleop -> /cmd_vel_nav.
-       Holding W keeps the heading and steers around obstacles within lookahead metres. -->
-  <node pkg="unity_slam_example" type="teleop_assist" name="teleop_assist" output="screen">
-    <param name="robot_radius" value="0.25"/>  <!-- keep equal to the costmaps' robot_radius -->
-    <param name="margin" value="0.2"/>         <!-- extra clearance each side of the body (m) -->
-    <param name="lookahead" value="10.0"/>     <!-- react to obstacles this far ahead (m) -->
-    <param name="max_turn" value="0.5"/>       <!-- rad/s, the Unity controller limit -->
-    <param name="min_speed" value="0.15"/>     <!-- moving tracks: keep equal to the guard -->
-    <param name="min_confidence" value="0.3"/>
-    <param name="obstacle_timeout" value="0.5"/>
   </node>
 
   <node pkg="unity_slam_example" type="tf_odometry" name="unity_tf_odometry" output="screen"
