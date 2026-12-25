@@ -1,5 +1,6 @@
 """ROS 1 move_base-compatible, guard-free scratch PPO for the Unity simulator."""
 import math
+import threading
 import time
 from pathlib import Path
 import sys
@@ -33,8 +34,8 @@ from uc2_learning.env.rewards import ArrivalChecker
 from uc2_learning.env.scratch_inputs import MAP_EXTENT_M, SCAN_OFFSET_X, new_scan_map
 from uc2_learning.export.scratch_policy import open_policy, predict
 
-SENSOR_TIMEOUT = .35
-PAIR_TOLERANCE = .18
+SENSOR_TIMEOUT = 1.5
+PAIR_TOLERANCE = .50
 
 
 def planar_pose(pose):
@@ -68,6 +69,11 @@ class ScratchNavigation:
         self.plan_lookahead_m = PLAN_LOOKAHEAD_M
         self.publisher = rospy.Publisher(cmd_vel_topic, Twist, queue_size=1)
         self.plan_pub = rospy.Publisher("~plan", NavPath, queue_size=1) if self.use_global_planner else None
+        self.rviz_plan_pub = (
+            rospy.Publisher("/move_base/NavfnROS/plan", NavPath, queue_size=1)
+            if self.use_global_planner else None
+        )
+        self.goal_pub = rospy.Publisher("/move_base/current_goal", PoseStamped, queue_size=1, latch=True)
         rospy.on_shutdown(self.stop)
         self.inputs = [
             rospy.Subscriber("/scan", LaserScan, self.receive_scan, queue_size=1),
@@ -97,9 +103,16 @@ class ScratchNavigation:
         info = msg.info
         if info.width <= 0 or info.height <= 0 or info.resolution <= 0:
             return
+        raw = np.asarray(msg.data, dtype=np.int8).reshape((info.height, info.width))
+        res = float(info.resolution)
+        # Downsample fine SLAM maps (e.g. 0.05 m) to ~0.10 m matching training resolution for fast A*.
+        if res < 0.09 and info.height >= 2 and info.width >= 2:
+            h2, w2 = info.height // 2, info.width // 2
+            raw = raw[: h2 * 2, : w2 * 2].reshape(h2, 2, w2, 2).max(axis=(1, 3))
+            res *= 2.0
         occ = OccupancyMap(info.origin.position.x, info.origin.position.y,
-                           info.width, info.height, resolution=info.resolution)
-        occ.grid = np.asarray(msg.data, dtype=np.int8).reshape((info.height, info.width))
+                           raw.shape[1], raw.shape[0], resolution=res)
+        occ.grid = raw
         self.occ_map = occ
         self.map_frame = msg.header.frame_id or "map"
 
@@ -115,7 +128,7 @@ class ScratchNavigation:
         return planar_pose(do_transform_pose(ps, tf).pose)
 
     def _publish_plan(self, path_xy, frame_id):
-        if not self.plan_pub or not path_xy:
+        if not path_xy or (not self.plan_pub and not self.rviz_plan_pub):
             return
         msg = NavPath()
         msg.header.stamp = rospy.Time.now()
@@ -126,7 +139,10 @@ class ScratchNavigation:
             ps.pose.position.x, ps.pose.position.y = px, py
             ps.pose.orientation.w = 1.0
             msg.poses.append(ps)
-        self.plan_pub.publish(msg)
+        if self.plan_pub:
+            self.plan_pub.publish(msg)
+        if self.rviz_plan_pub:
+            self.rviz_plan_pub.publish(msg)
 
     def simple_goal(self, msg):
         self.client.send_goal(MoveBaseGoal(target_pose=msg))
@@ -138,8 +154,10 @@ class ScratchNavigation:
         if sample is None:
             return False
         msg, receipt = sample
-        return (msg.header.stamp.to_sec() > 0. and wall - receipt <= SENSOR_TIMEOUT
-                and 0. <= (now - msg.header.stamp).to_sec() <= SENSOR_TIMEOUT)
+        age_sim = (now - msg.header.stamp).to_sec()
+        return (msg.header.stamp.to_sec() > 0.
+                and wall - receipt <= SENSOR_TIMEOUT
+                and -0.25 <= age_sim <= SENSOR_TIMEOUT)
 
     def goal_in_odom(self, target):
         if target.header.frame_id == self.odom_frame:
@@ -149,16 +167,48 @@ class ScratchNavigation:
 
     def execute(self, action_goal):
         target = action_goal.target_pose
+        self.goal_pub.publish(target)
         history = ObservationHistory()
         arrival = ArrivalChecker()
         grid = visits = last_stamp = None
         prev_cmd = (0., 0.)
-        plan_path_map = []
-        last_plan_wall = 0.
+        plan_lock = threading.Lock()
+        plan_state = {"path": [], "req": None}
+        stop_planner = threading.Event()
         predictive_planner = (
             RadialPredictivePlanner(scan_offset_x=SCAN_OFFSET_X)
             if self.use_global_planner else None
         )
+
+        def _planner_worker():
+            last_run = 0.0
+            while not stop_planner.is_set() and not rospy.is_shutdown():
+                with plan_lock:
+                    req = plan_state["req"]
+                    cur_path = plan_state["path"]
+                now_w = time.monotonic()
+                if req is not None and (not cur_path or now_w - last_run >= 0.5
+                                        or min_distance_to_path(cur_path, req[1][:2]) > 1.2):
+                    occ, pose_m, goal_m, ranges, elapsed_s, a_min, a_inc, m_frame = req
+                    try:
+                        new_plan = predictive_planner.plan(
+                            occ, pose_m, goal_m[:2], ranges, elapsed_s,
+                            angle_min=a_min, angle_increment=a_inc,
+                        )
+                        if new_plan and not stop_planner.is_set():
+                            with plan_lock:
+                                plan_state["path"] = new_plan
+                            self._publish_plan(new_plan, m_frame)
+                    except Exception as exc:
+                        rospy.logwarn_throttle(5., "Predictive A* worker warning: %s", exc)
+                    last_run = time.monotonic()
+                stop_planner.wait(0.05)
+
+        planner_thread = None
+        if self.use_global_planner:
+            planner_thread = threading.Thread(target=_planner_worker, daemon=True)
+            planner_thread.start()
+
         reason = "Goal timed out"
         started = rospy.Time.now()
         result = MoveBaseResult()
@@ -191,18 +241,14 @@ class ScratchNavigation:
                             try:
                                 pose_m = self._pose_to_frame(pose, self.odom_frame, self.map_frame)
                                 goal_m = self._pose_to_frame(goal, self.odom_frame, self.map_frame)
-                                if (not plan_path_map or wall - last_plan_wall >= 0.3
-                                        or min_distance_to_path(plan_path_map, pose_m[:2]) > 1.2):
-                                    new_plan = predictive_planner.plan(
-                                        self.occ_map, pose_m, goal_m[:2], scan.ranges, elapsed,
-                                        angle_min=scan.angle_min, angle_increment=scan.angle_increment,
+                                with plan_lock:
+                                    plan_state["req"] = (
+                                        self.occ_map, pose_m, goal_m, scan.ranges, elapsed,
+                                        scan.angle_min, scan.angle_increment, self.map_frame,
                                     )
-                                    if new_plan:
-                                        plan_path_map = new_plan
-                                        self._publish_plan(plan_path_map, self.map_frame)
-                                    last_plan_wall = wall
-                                if plan_path_map:
-                                    wp_m = plan_lookahead_pose(plan_path_map, pose_m, goal_m,
+                                    cur_path = plan_state["path"]
+                                if cur_path:
+                                    wp_m = plan_lookahead_pose(cur_path, pose_m, goal_m,
                                                                lookahead=self.plan_lookahead_m)
                                     obs_goal = self._pose_to_frame(wp_m, self.map_frame, self.odom_frame)
                             except TransformException:
@@ -269,6 +315,9 @@ class ScratchNavigation:
             reason = str(exc)
             rospy.logerr("Scratch PPO goal aborted: %s", reason)
         finally:
+            stop_planner.set()
+            if planner_thread is not None:
+                planner_thread.join(timeout=0.5)
             self.stop()
         if self.server.is_active():
             self.server.set_aborted(result, text=reason)

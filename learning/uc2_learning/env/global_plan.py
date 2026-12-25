@@ -55,7 +55,7 @@ def compute_astar_plan(occ_map, start_xy, goal_xy, inflation_radius=PLAN_INFLATI
     return safe_path
 
 
-def _weighted_astar(occ_map, start_xy, goal_xy, blocked, soft_cost):
+def _weighted_astar(occ_map, start_xy, goal_xy, blocked, soft_cost, max_expansions=12000):
     """8-connected A* over precomputed static `blocked` mask with additive `soft_cost` field."""
     sx, sy = occ_map.world_to_cell(start_xy[0], start_xy[1])
     gx, gy = occ_map.world_to_cell(goal_xy[0], goal_xy[1])
@@ -74,6 +74,7 @@ def _weighted_astar(occ_map, start_xy, goal_xy, blocked, soft_cost):
     open_heap = [(math.hypot(sx - gx, sy - gy) * res, 0.0, sx, sy)]
     g_score = {(sx, sy): 0.0}
     came = {}
+    expansions = 0
 
     while open_heap:
         _, g, cx, cy = heapq.heappop(open_heap)
@@ -86,6 +87,9 @@ def _weighted_astar(occ_map, start_xy, goal_xy, blocked, soft_cost):
             return [occ_map.cell_to_world(ix, iy) for ix, iy in cells]
         if g > g_score.get((cx, cy), float("inf")):
             continue
+        expansions += 1
+        if expansions > max_expansions:
+            return []
         for dx, dy, step_cost in nbrs:
             nx, ny = cx + dx, cy + dy
             if 0 <= nx < w and 0 <= ny < h and not blocked[ny, nx]:
@@ -136,18 +140,40 @@ class RadialPredictivePlanner:
         self._cache_key = None
         self._masks = None
 
-    def _get_masks(self, occ_map):
+    def _get_mask(self, occ_map, radius):
         key = (id(occ_map), occ_map.grid.shape, occ_map.origin_x, occ_map.origin_y, int(occ_map.grid.sum()))
         if self._cache_key != key:
-            self._masks = (
-                occ_map.inflated_obstacles(0.18),
-                occ_map.inflated_obstacles(PLAN_INFLATION_M),
-                occ_map.inflated_obstacles(TIGHT_INFLATION_M),
-                occ_map.inflated_obstacles(RADIUS),
-                occ_map.inflated_obstacles(0.15),
-            )
+            self._masks = {}
             self._cache_key = key
-        return self._masks
+        if radius not in self._masks:
+            self._masks[radius] = occ_map.inflated_obstacles(radius)
+        return self._masks[radius]
+
+    @staticmethod
+    def _crop_map(occ_map, pose_xy, goal_xy, pad_m=6.0):
+        """Crop oversized SLAM maps around [pose, goal] so A* stays fast (<10 ms)."""
+        if occ_map.width <= 220 and occ_map.height <= 220:
+            return occ_map
+        from uc2_learning.env.maps import OccupancyMap
+        xmin = min(pose_xy[0], goal_xy[0]) - pad_m
+        xmax = max(pose_xy[0], goal_xy[0]) + pad_m
+        ymin = min(pose_xy[1], goal_xy[1]) - pad_m
+        ymax = max(pose_xy[1], goal_xy[1]) + pad_m
+        ix0 = max(0, int(math.floor((xmin - occ_map.origin_x) / occ_map.resolution)))
+        iy0 = max(0, int(math.floor((ymin - occ_map.origin_y) / occ_map.resolution)))
+        ix1 = min(occ_map.width, int(math.ceil((xmax - occ_map.origin_x) / occ_map.resolution)) + 1)
+        iy1 = min(occ_map.height, int(math.ceil((ymax - occ_map.origin_y) / occ_map.resolution)) + 1)
+        if ix1 - ix0 < 10 or iy1 - iy0 < 10:
+            return occ_map
+        sub = OccupancyMap(
+            occ_map.origin_x + ix0 * occ_map.resolution,
+            occ_map.origin_y + iy0 * occ_map.resolution,
+            ix1 - ix0,
+            iy1 - iy0,
+            resolution=occ_map.resolution,
+        )
+        sub.grid = occ_map.grid[iy0:iy1, ix0:ix1]
+        return sub
 
     def _extract_dynamic_clusters(self, occ_map, static_blk, pose, scan_ranges,
                                   angle_min=0.0, angle_increment=math.radians(1.0)):
@@ -202,7 +228,9 @@ class RadialPredictivePlanner:
         """Plan a smooth radial-cost A* path around static walls and tracked moving scan clusters."""
         if occ_map is None:
             return []
-        static_blk, safe_blk, tight_blk, rad_blk, bay_blk = self._get_masks(occ_map)
+        occ_map = self._crop_map(occ_map, pose[:2], goal_xy)
+        static_blk = self._get_mask(occ_map, 0.18)
+        safe_blk = self._get_mask(occ_map, PLAN_INFLATION_M)
         h, w = occ_map.height, occ_map.width
         res = occ_map.resolution
         soft = np.zeros((h, w), dtype=np.float32)
@@ -252,10 +280,16 @@ class RadialPredictivePlanner:
         self._prev_tracks = tracked
 
         p_safe = _weighted_astar(occ_map, pose[:2], goal_xy, safe_blk, soft)
-        p_tight = (_weighted_astar(occ_map, pose[:2], goal_xy, tight_blk, soft)
-                   or _weighted_astar(occ_map, pose[:2], goal_xy, rad_blk, soft))
+        straight_d = math.hypot(goal_xy[0] - pose[0], goal_xy[1] - pose[1])
+        need_tight = (not p_safe) or (straight_d > 0.5 and path_length(p_safe) > DETOUR_RATIO_LIMIT * straight_d)
+        if not need_tight:
+            return p_safe
+        tight_blk = self._get_mask(occ_map, TIGHT_INFLATION_M)
+        p_tight = _weighted_astar(occ_map, pose[:2], goal_xy, tight_blk, soft)
+        if not p_tight:
+            p_tight = _weighted_astar(occ_map, pose[:2], goal_xy, self._get_mask(occ_map, RADIUS), soft)
         if not p_safe and not p_tight:
-            return _weighted_astar(occ_map, pose[:2], goal_xy, bay_blk, soft)
+            return _weighted_astar(occ_map, pose[:2], goal_xy, self._get_mask(occ_map, 0.15), soft)
         if not p_safe:
             return p_tight
         if p_tight:

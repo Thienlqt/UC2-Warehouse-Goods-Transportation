@@ -44,6 +44,7 @@ class NavControllerSwitch:
         ppo_cmd_topic = rospy.get_param("~ppo_cmd_vel", "/cmd_vel_ppo")
 
         self.cmd_pub = rospy.Publisher("/cmd_vel", Twist, queue_size=10)
+        self.goal_pub = rospy.Publisher("/move_base/current_goal", PoseStamped, queue_size=1, latch=True)
         rospy.on_shutdown(self.stop)
 
         self.backends = {
@@ -124,6 +125,7 @@ class NavControllerSwitch:
         self._publish_status()
 
     def _execute(self, goal):
+        self.goal_pub.publish(goal.target_pose)
         result = MoveBaseResult()
         while not rospy.is_shutdown():
             with self.lock:
