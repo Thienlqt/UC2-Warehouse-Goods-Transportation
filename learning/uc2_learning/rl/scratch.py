@@ -19,14 +19,14 @@ from uc2_learning.env.scratch_inputs import OBSERVATION_VERSION
 from uc2_learning.limits import VELOCITY_LIMITS
 from uc2_learning.rl import SCRATCH_REWARD_VERSION
 from uc2_learning.rl.diagnostics import Trace, write_traces
-from uc2_learning.rl.goal_encoder import GoalEncoder, TemporalLidarEncoder
+from uc2_learning.rl.goal_encoder import GoalEncoder
 from uc2_learning.rl.mixed import (
-    APEX_FAMILIES,
-    APEX_WEIGHTS,
     FAMILIES,
     GENERATOR_VERSION,
     PLANNER_FAMILIES,
     PLANNER_WEIGHTS,
+    PREDICTIVE_FAMILIES,
+    PREDICTIVE_WEIGHTS,
     WEIGHTS,
     MixedWarehouse,
     fixed_suite,
@@ -47,10 +47,10 @@ def evaluate(model, mode, split, folder, controller, save_traces):
     started = time.monotonic()
     cases = []
     rv = model.pilot["reward_version"]
-    apex = rv == 12
-    include_warehouse = rv in (11, 12)
-    families = APEX_FAMILIES if apex else (PLANNER_FAMILIES if include_warehouse else FAMILIES)
-    for family, seed in fixed_suite(split, include_warehouse=include_warehouse, apex=apex):
+    predictive_ft = rv == 13
+    include_warehouse = rv in (11, 13)
+    families = PREDICTIVE_FAMILIES if predictive_ft else (PLANNER_FAMILIES if include_warehouse else FAMILIES)
+    for family, seed in fixed_suite(split, include_warehouse=include_warehouse, predictive_ft=predictive_ft):
         env = MixedWarehouse(mode, seed, fixed=(split, family, seed),
                              reward_version=rv)
         obs, _ = env.reset()
@@ -104,14 +104,15 @@ def run(args, folder, checkpoint):
     reward_version = SCRATCH_REWARD_VERSION
     saved_version = getattr(model, "pilot", {}).get("reward_version")
     two_cart_only = args.get("two_cart_only", False)
-    apex = args.get("apex", False) or saved_version == 12
-    global_planner = args.get("global_planner", False) or saved_version in (11, 12) or apex
+    fine_tune = args.get("fine_tune", False)
+    predictive_ft = (fine_tune and saved_version == 11) or saved_version == 13
+    global_planner = args.get("global_planner", False) or saved_version in (11, 13) or predictive_ft
     if two_cart_only and (cmd != "train" or saved_version != 8):
         raise ValueError("Two-cart-only training requires a scratch V8 checkpoint")
-    if (global_planner or apex) and (two_cart_only or args.get("fine_tune", False)):
-        raise ValueError("Global-planner/Apex PPO starts fresh or resumes an existing matching job")
-    if apex:
-        reward_version = 12
+    if (global_planner and not predictive_ft) and (two_cart_only or fine_tune):
+        raise ValueError("Global-planner PPO starts fresh or resumes an existing matching job")
+    if predictive_ft:
+        reward_version = 13
     elif global_planner:
         reward_version = 11
     elif two_cart_only or saved_version == 10:
@@ -119,21 +120,26 @@ def run(args, folder, checkpoint):
     elif model is not None and cmd == "evaluate":
         if saved_version in (4, 5, 6, 7, 8):
             reward_version = saved_version
-    fine_tune = args.get("fine_tune", False)
-    if fine_tune and (cmd != "train" or model is None or reward_version != 9):
-        raise ValueError("Fine-tuning requires a scratch V8 checkpoint and V9 training")
+    if fine_tune and (cmd != "train" or model is None or reward_version not in (9, 13)):
+        raise ValueError("Fine-tuning requires a scratch V8 (to V9) or V11 (to predictive fine-tune) checkpoint")
     contract = dict(recipe="scratch", curriculum="none", reward_version=reward_version,
                     observation_version=OBSERVATION_VERSION, generator_version=GENERATOR_VERSION,
                     guard_enabled=False, velocity_limits=VELOCITY_LIMITS, mode=mode, seed=seed)
     if global_planner:
         contract["global_planner"] = True
-    if apex:
-        contract["apex"] = True
-    mixture = (dict(zip(APEX_FAMILIES, APEX_WEIGHTS)) if apex
+    if predictive_ft:
+        contract["predictive_planner"] = True
+    mixture = (dict(zip(PREDICTIVE_FAMILIES, PREDICTIVE_WEIGHTS)) if predictive_ft
                else (dict(zip(PLANNER_FAMILIES, PLANNER_WEIGHTS)) if global_planner
                      else dict(zip(FAMILIES, WEIGHTS))))
     if checkpoint:
-        expected = dict(contract, reward_version=8) if fine_tune or two_cart_only else contract
+        if fine_tune and reward_version == 13:
+            expected = {k: v for k, v in contract.items() if k != "predictive_planner"}
+            expected["reward_version"] = 11
+        elif fine_tune or two_cart_only:
+            expected = dict(contract, reward_version=8)
+        else:
+            expected = contract
         if any(getattr(model, "pilot", {}).get(k) != v for k, v in expected.items()):
             raise ValueError("Scratch checkpoint differs from the current training contract")
         probe = model.predict(model.probe_obs, deterministic=True)[0]
@@ -158,34 +164,37 @@ def run(args, folder, checkpoint):
         try:
             if model is None or fine_tune:
                 source = model
-                encoder_cls = TemporalLidarEncoder if apex else GoalEncoder
-                arch = dict(pi=[128, 128], vf=[128, 128]) if apex else dict(pi=[64, 64], vf=[64, 64])
                 model = PPO(
                     "MultiInputPolicy" if mode == "full" else "MlpPolicy", vec, device=device,
                     seed=seed, n_steps=rollout,
-                    batch_size=min(256 if apex else 128, batch_steps),
-                    n_epochs=6 if apex else 5,
-                    learning_rate=.00025 if apex else .0002,
+                    batch_size=min(128, batch_steps),
+                    n_epochs=4 if predictive_ft else 5,
+                    learning_rate=.00006 if predictive_ft else .0002,
+                    clip_range=.15 if predictive_ft else .2,
                     gamma=.997, gae_lambda=.97,
-                    target_kl=.025 if apex else .02,
+                    target_kl=.012 if predictive_ft else .02,
                     use_sde=False,
-                    ent_coef=.004 if apex else (.003 if global_planner else .001),
-                    policy_kwargs=dict(features_extractor_class=encoder_cls, share_features_extractor=False,
-                                       net_arch=arch, log_std_init=-.4 if apex else -.5),
+                    ent_coef=.001 if predictive_ft else (.003 if global_planner else .001),
+                    policy_kwargs=dict(features_extractor_class=GoalEncoder, share_features_extractor=False,
+                                       net_arch=dict(pi=[64, 64], vf=[64, 64]), log_std_init=-.5),
                 )
                 model.pilot = dict(contract, best=None)
                 if fine_tune:
-                    for name in ("pi_features_extractor", "action_net"):
-                        getattr(model.policy, name).load_state_dict(getattr(source.policy, name).state_dict())
-                    model.policy.mlp_extractor.policy_net.load_state_dict(
-                        source.policy.mlp_extractor.policy_net.state_dict())
-                    with torch.no_grad():
-                        model.policy.log_std.copy_(source.policy.log_std)
+                    if predictive_ft:
+                        # V13 keeps V11's exact reward scale, so transfer BOTH actor and critic!
+                        model.policy.load_state_dict(source.policy.state_dict())
+                    else:
+                        for name in ("pi_features_extractor", "action_net"):
+                            getattr(model.policy, name).load_state_dict(getattr(source.policy, name).state_dict())
+                        model.policy.mlp_extractor.policy_net.load_state_dict(
+                            source.policy.mlp_extractor.policy_net.state_dict())
+                        with torch.no_grad():
+                            model.policy.log_std.copy_(source.policy.log_std)
                     probe = model.predict(source.probe_obs, deterministic=True)[0]
                     np.testing.assert_allclose(probe, source.probe_action, atol=1e-5, rtol=1e-4)
                     model.num_timesteps = initial
                     model.pilot["fine_tuned_from"] = args.get("parent")
-                    event(folder, "fine_tune", step=initial, source_reward_version=8,
+                    event(folder, "fine_tune", step=initial, source_reward_version=saved_version,
                           entropy_coefficient=model.ent_coef)
             else:
                 model.set_env(vec)

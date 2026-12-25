@@ -98,13 +98,11 @@ def main():
     checkpoint_source = parser.add_mutually_exclusive_group()
     checkpoint_source.add_argument("--resume", metavar="JOB")
     checkpoint_source.add_argument("--fine-tune", metavar="JOB",
-                                   help="Start V9 from a V8 actor with a fresh critic and optimizer")
+                                   help="Fine-tune a V8 checkpoint to V9 or a V11 checkpoint to V13 (Radial Predictive A*)")
     parser.add_argument("--two-cart-only", action="store_true",
                         help="Resume scratch V8 with two-cart training crossings as the only change")
     parser.add_argument("--global-planner", action="store_true",
-                        help="Train scratch V11 PPO local controller following A* 2 m lookahead waypoints")
-    parser.add_argument("--apex", action="store_true",
-                        help="Train scratch V12 Apex (Temporal-CNN + smart A* + full dynamic/tight-gap suite)")
+                        help="Train scratch PPO local controller following A* 2 m lookahead waypoints")
     parser.add_argument("--checkpoint", choices=("latest", "best", *PRACTICE_CHECKPOINTS), default="latest")
     parser.add_argument("--reward-version", type=int, choices=[2,3])
     parser.add_argument("--recipe", choices=["scratch", "legacy", "assisted"],
@@ -196,11 +194,11 @@ def main():
             prior = verify(parent)
             if a.two_cart_only and (prior.get("recipe") != "scratch" or prior.get("reward_version") != 8):
                 parser.error("--two-cart-only requires a scratch V8 checkpoint")
-            if a.fine_tune and (prior.get("recipe") != "scratch" or prior.get("reward_version") != 8
+            if a.fine_tune and (prior.get("recipe") != "scratch" or prior.get("reward_version") not in (8, 11)
                                 or prior.get("guard_enabled") is not False):
-                parser.error("V9 fine-tuning requires a verified guard-free scratch V8 checkpoint")
+                parser.error("Fine-tuning requires a verified guard-free scratch V8 or V11 checkpoint")
             if (a.command == "train" and not (a.fine_tune or a.two_cart_only) and prior.get("recipe") == "scratch"
-                    and prior.get("reward_version") not in (SCRATCH_REWARD_VERSION, 10, 11, 12)):
+                    and prior.get("reward_version") not in (SCRATCH_REWARD_VERSION, 10, 11, 13)):
                 parser.error(f"Scratch reward V{SCRATCH_REWARD_VERSION} requires a fresh job or --fine-tune from V8.")
             if (a.command == "train" and prior.get("recipe") != "scratch"
                     and prior.get("reward_version", 1) not in (2, 3)):
@@ -267,16 +265,9 @@ def main():
             args["fine_tune"] = True
         if a.two_cart_only:
             args["two_cart_only"] = True
-        if a.apex or (checkpoint and prior.get("apex")):
-            if a.fine_tune or a.two_cart_only:
-                parser.error("--apex cannot be combined with --fine-tune or --two-cart-only")
-            if checkpoint and not prior.get("apex"):
-                parser.error("--apex requires a fresh run or resuming an --apex checkpoint")
-            args["apex"] = True
-            args["global_planner"] = True
-        elif a.global_planner or (checkpoint and prior.get("global_planner")):
-            if a.fine_tune or a.two_cart_only:
-                parser.error("--global-planner cannot be combined with --fine-tune or --two-cart-only")
+        if a.global_planner or (checkpoint and prior.get("global_planner")):
+            if a.two_cart_only or (a.fine_tune and prior.get("reward_version") != 11):
+                parser.error("--global-planner cannot be combined with V8 --fine-tune or --two-cart-only")
             if checkpoint and not prior.get("global_planner"):
                 parser.error("--global-planner requires a fresh run or resuming a --global-planner checkpoint")
             args["global_planner"] = True

@@ -50,10 +50,10 @@ def export(checkpoint, destination):
         raise ValueError("Export requires a compatible guard-free scratch checkpoint")
     mode = contract["mode"]
     reward_version = contract.get("reward_version")
-    apex = bool(contract.get("apex")) or reward_version == 12
-    include_warehouse = bool(contract.get("global_planner")) or apex
+    predictive_ft = bool(contract.get("predictive_planner")) or reward_version == 13
+    include_warehouse = bool(contract.get("global_planner")) or predictive_ft
     probes = []
-    for family, seed in fixed_suite("validation", include_warehouse=include_warehouse, apex=apex):
+    for family, seed in fixed_suite("validation", include_warehouse=include_warehouse, predictive_ft=predictive_ft):
         kwargs = dict(fixed=("validation", family, seed))
         if reward_version is not None:
             kwargs["reward_version"] = reward_version

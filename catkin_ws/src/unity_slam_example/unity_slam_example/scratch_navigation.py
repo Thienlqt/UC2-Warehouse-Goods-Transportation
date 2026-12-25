@@ -18,8 +18,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "learning"))
 from uc2_learning.env.control import safe_scale_action
 from uc2_learning.env.geometry import SCAN_RANGE_MAX, SCAN_RANGE_MIN
 from uc2_learning.env.global_plan import (
-    APEX_LOOKAHEAD_M,
     PLAN_LOOKAHEAD_M,
+    RadialPredictivePlanner,
     compute_astar_plan,
     min_distance_to_path,
     path_is_blocked,
@@ -65,7 +65,7 @@ class ScratchNavigation:
         self.occ_map = None
         self.map_frame = "map"
         self.use_global_planner = bool(self.contract.get("global_planner", False))
-        self.plan_lookahead_m = APEX_LOOKAHEAD_M if self.contract.get("apex", False) else PLAN_LOOKAHEAD_M
+        self.plan_lookahead_m = PLAN_LOOKAHEAD_M
         self.publisher = rospy.Publisher(cmd_vel_topic, Twist, queue_size=1)
         self.plan_pub = rospy.Publisher("~plan", NavPath, queue_size=1) if self.use_global_planner else None
         rospy.on_shutdown(self.stop)
@@ -155,6 +155,10 @@ class ScratchNavigation:
         prev_cmd = (0., 0.)
         plan_path_map = []
         last_plan_wall = 0.
+        predictive_planner = (
+            RadialPredictivePlanner(scan_offset_x=SCAN_OFFSET_X)
+            if self.use_global_planner else None
+        )
         reason = "Goal timed out"
         started = rospy.Time.now()
         result = MoveBaseResult()
@@ -187,10 +191,12 @@ class ScratchNavigation:
                             try:
                                 pose_m = self._pose_to_frame(pose, self.odom_frame, self.map_frame)
                                 goal_m = self._pose_to_frame(goal, self.odom_frame, self.map_frame)
-                                if (not plan_path_map or wall - last_plan_wall >= 2.0
-                                        or min_distance_to_path(plan_path_map, pose_m[:2]) > 1.2
-                                        or path_is_blocked(self.occ_map, plan_path_map, pose_m[:2])):
-                                    new_plan = compute_astar_plan(self.occ_map, pose_m[:2], goal_m[:2])
+                                if (not plan_path_map or wall - last_plan_wall >= 0.3
+                                        or min_distance_to_path(plan_path_map, pose_m[:2]) > 1.2):
+                                    new_plan = predictive_planner.plan(
+                                        self.occ_map, pose_m, goal_m[:2], scan.ranges, elapsed,
+                                        angle_min=scan.angle_min, angle_increment=scan.angle_increment,
+                                    )
                                     if new_plan:
                                         plan_path_map = new_plan
                                         self._publish_plan(plan_path_map, self.map_frame)
