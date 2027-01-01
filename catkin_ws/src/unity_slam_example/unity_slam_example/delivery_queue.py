@@ -7,6 +7,7 @@ import json
 import math
 from collections import deque
 from dataclasses import dataclass
+from typing import Optional
 
 
 @dataclass(frozen=True)
@@ -21,7 +22,7 @@ class DeliveryRequest:
     request_id: str
     pickup: MapPose
     dropoff: MapPose
-    home: MapPose
+    home: Optional[MapPose] = None
 
 
 def _parse_pose(value, field):
@@ -49,16 +50,17 @@ def parse_request(raw):
     request_id = request_id.strip()
     if len(request_id) > 128:
         raise ValueError("id must be at most 128 characters")
+    home_payload = payload.get("home")
     return DeliveryRequest(
         request_id,
         _parse_pose(payload.get("pickup"), "pickup"),
         _parse_pose(payload.get("dropoff"), "dropoff"),
-        _parse_pose(payload.get("home"), "home"),
+        None if home_payload is None else _parse_pose(home_payload, "home"),
     )
 
 
 class DeliveryQueue:
-    """One active delivery; pickup, dropoff and home run in that order."""
+    """One active delivery; pickup and dropoff, then optional return home."""
 
     def __init__(self, max_pending=50):
         if max_pending < 1:
@@ -91,7 +93,7 @@ class DeliveryQueue:
         if succeeded and self.stage == "pickup":
             self.stage = "dropoff"
             return self.active, self.stage, self.active.dropoff
-        if succeeded and self.stage == "dropoff":
+        if succeeded and self.stage == "dropoff" and self.active.home is not None:
             self.stage = "home"
             return self.active, self.stage, self.active.home
         self.active = None

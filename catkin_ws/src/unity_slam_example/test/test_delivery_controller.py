@@ -77,6 +77,21 @@ def test_successful_requests_dispatch_all_goals_in_fifo_order(monkeypatch):
     assert node.snapshots[-1] == {"active": None, "pending": []}
 
 
+def test_two_stop_request_completes_after_dropoff(monkeypatch):
+    node = controller(monkeypatch, [GoalStatus.SUCCEEDED] * 2)
+    node.queue.enqueue(parse_request(json.dumps({
+        "id": "two-stop",
+        "pickup": {"x": 1, "y": 0, "yaw": 0},
+        "dropoff": {"x": 2, "y": 0, "yaw": 0},
+    })))
+
+    node.run()
+
+    assert [goal.target_pose.pose.position.x for goal in node.client.goals] == [1, 2]
+    assert any(item[:3] == ("two-stop", "completed", "dropoff") for item in node.statuses)
+    assert node.snapshots[-1] == {"active": None, "pending": []}
+
+
 def test_failed_dropoff_skips_home_and_starts_next_request(monkeypatch):
     node = controller(monkeypatch, [GoalStatus.SUCCEEDED, GoalStatus.ABORTED,
                                     GoalStatus.SUCCEEDED, GoalStatus.SUCCEEDED,

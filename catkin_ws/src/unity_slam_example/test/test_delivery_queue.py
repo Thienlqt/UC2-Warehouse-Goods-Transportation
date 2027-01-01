@@ -37,6 +37,24 @@ def test_requests_complete_all_three_legs_in_fifo_order():
     assert (second.request_id, stage, pose.x) == ("second", "pickup", 5)
 
 
+def test_two_stop_delivery_completes_at_dropoff():
+    payload = {
+        "id": "two-stop",
+        "pickup": {"x": 1, "y": 0, "yaw": 0},
+        "dropoff": {"x": 2, "y": 0, "yaw": 0},
+    }
+    request = parse_request(json.dumps(payload))
+    queue = DeliveryQueue()
+    queue.enqueue(request)
+
+    active, stage, pose = queue.begin_next()
+    assert (active.request_id, stage, pose.x) == ("two-stop", "pickup", 1)
+    active, stage, pose = queue.finish_leg(True)
+    assert (active.request_id, stage, pose.x) == ("two-stop", "dropoff", 2)
+    assert queue.finish_leg(True) is None
+    assert queue.snapshot() == {"active": None, "pending": []}
+
+
 def test_failed_pickup_skips_dropoff_and_unblocks_next_request():
     queue = DeliveryQueue()
     queue.enqueue(request("blocked"))
@@ -93,8 +111,8 @@ def test_request_id_is_normalized_before_duplicate_check():
     '{"id":"", "pickup":{}, "dropoff":{}}',
     '{"id":"bad", "pickup":{"x":1,"y":0,"yaw":0},'
     ' "dropoff":{"x":"NaN","y":0,"yaw":0}}',
-    '{"id":"missing-home","pickup":{"x":1,"y":0,"yaw":0},'
-    '"dropoff":{"x":2,"y":0,"yaw":0}}',
+    '{"id":"missing-dropoff","pickup":{"x":1,"y":0,"yaw":0},'
+    '"home":{"x":0,"y":0,"yaw":0}}',
 ])
 def test_invalid_requests_are_rejected(payload):
     with pytest.raises(ValueError):

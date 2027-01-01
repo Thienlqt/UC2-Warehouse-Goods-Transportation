@@ -6,8 +6,9 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 
 /// <summary>
-/// A small runtime panel for sending pickup/dropoff/home requests in the ROS map frame.
-/// The ROS delivery_controller owns the FIFO queue and advances only on move_base results.
+/// A small runtime panel for sending pickup/dropoff requests in the ROS map frame, with an
+/// optional return-home leg. The ROS delivery_controller owns the FIFO queue and advances only
+/// on move_base results.
 /// </summary>
 public class DeliveryRequestPanel : MonoBehaviour
 {
@@ -39,11 +40,12 @@ public class DeliveryRequestPanel : MonoBehaviour
     string m_DropoffX = "0";
     string m_DropoffY = "0";
     string m_DropoffYaw = "0";
+    bool m_ReturnHome;
     string m_HomeX = "0";
     string m_HomeY = "0";
     string m_HomeYaw = "0";
     string m_CancelId = "";
-    string m_Status = "Enter map coordinates, then queue a delivery.";
+    string m_Status = "Enter pickup and dropoff map coordinates, then queue a delivery.";
     string m_Queue = "";
     Vector2 m_DetailsScroll;
     ROSConnection m_Ros;
@@ -90,10 +92,25 @@ public class DeliveryRequestPanel : MonoBehaviour
         return true;
     }
 
-    /// <summary>Queue one delivery using ROS map coordinates and yaw in radians.</summary>
+    /// <summary>Queue a pickup-to-dropoff delivery using ROS map coordinates.</summary>
+    public string EnqueueDelivery(float pickupX, float pickupY, float pickupYaw,
+                                  float dropoffX, float dropoffY, float dropoffYaw)
+    {
+        return EnqueueDelivery(pickupX, pickupY, pickupYaw, dropoffX, dropoffY,
+                               dropoffYaw, null);
+    }
+
+    /// <summary>Queue a delivery followed by a return-home leg.</summary>
     public string EnqueueDelivery(float pickupX, float pickupY, float pickupYaw,
                                   float dropoffX, float dropoffY, float dropoffYaw,
                                   float homeX, float homeY, float homeYaw)
+    {
+        return EnqueueDelivery(pickupX, pickupY, pickupYaw, dropoffX, dropoffY,
+                               dropoffYaw, new MapPose { x = homeX, y = homeY, yaw = homeYaw });
+    }
+
+    string EnqueueDelivery(float pickupX, float pickupY, float pickupYaw,
+                           float dropoffX, float dropoffY, float dropoffYaw, MapPose home)
     {
         var id = "delivery-" + Guid.NewGuid().ToString("N").Substring(0, 8);
         var request = new DeliveryRequest
@@ -101,7 +118,7 @@ public class DeliveryRequestPanel : MonoBehaviour
             id = id,
             pickup = new MapPose { x = pickupX, y = pickupY, yaw = pickupYaw },
             dropoff = new MapPose { x = dropoffX, y = dropoffY, yaw = dropoffYaw },
-            home = new MapPose { x = homeX, y = homeY, yaw = homeYaw }
+            home = home
         };
         m_Ros.Send(RequestTopic, new StringMsg { data = JsonUtility.ToJson(request) });
         m_Status = "Submitted " + id + "; waiting for ROS acknowledgment.";
@@ -116,7 +133,7 @@ public class DeliveryRequestPanel : MonoBehaviour
     void OnGUI()
     {
         var wrap = new GUIStyle(GUI.skin.label) { wordWrap = true };
-        GUILayout.BeginArea(new Rect(Screen.width - 330, 12, 318, 430),
+        GUILayout.BeginArea(new Rect(Screen.width - 330, 12, 318, 490),
                             "Delivery requests (map frame)", GUI.skin.window);
         GUILayout.Label("Pickup x / y / yaw (radians)");
         GUILayout.BeginHorizontal();
@@ -130,21 +147,36 @@ public class DeliveryRequestPanel : MonoBehaviour
         m_DropoffY = GUILayout.TextField(m_DropoffY);
         m_DropoffYaw = GUILayout.TextField(m_DropoffYaw);
         GUILayout.EndHorizontal();
-        GUILayout.Label("Home x / y / yaw (radians)");
-        GUILayout.BeginHorizontal();
-        m_HomeX = GUILayout.TextField(m_HomeX);
-        m_HomeY = GUILayout.TextField(m_HomeY);
-        m_HomeYaw = GUILayout.TextField(m_HomeYaw);
-        GUILayout.EndHorizontal();
+        m_ReturnHome = GUILayout.Toggle(m_ReturnHome, "Return home after dropoff");
+        if (m_ReturnHome)
+        {
+            GUILayout.Label("Home x / y / yaw (radians)");
+            GUILayout.BeginHorizontal();
+            m_HomeX = GUILayout.TextField(m_HomeX);
+            m_HomeY = GUILayout.TextField(m_HomeY);
+            m_HomeYaw = GUILayout.TextField(m_HomeYaw);
+            GUILayout.EndHorizontal();
+        }
         if (GUILayout.Button("Queue delivery"))
         {
             if (TryPose(m_PickupX, m_PickupY, m_PickupYaw, out var pickup) &&
-                TryPose(m_DropoffX, m_DropoffY, m_DropoffYaw, out var dropoff) &&
-                TryPose(m_HomeX, m_HomeY, m_HomeYaw, out var home))
+                TryPose(m_DropoffX, m_DropoffY, m_DropoffYaw, out var dropoff))
             {
-                EnqueueDelivery(pickup.x, pickup.y, pickup.yaw,
-                                dropoff.x, dropoff.y, dropoff.yaw,
-                                home.x, home.y, home.yaw);
+                if (!m_ReturnHome)
+                {
+                    EnqueueDelivery(pickup.x, pickup.y, pickup.yaw,
+                                    dropoff.x, dropoff.y, dropoff.yaw);
+                }
+                else if (TryPose(m_HomeX, m_HomeY, m_HomeYaw, out var home))
+                {
+                    EnqueueDelivery(pickup.x, pickup.y, pickup.yaw,
+                                    dropoff.x, dropoff.y, dropoff.yaw,
+                                    home.x, home.y, home.yaw);
+                }
+                else
+                {
+                    m_Status = "Use finite numbers with a dot as the decimal separator.";
+                }
             }
             else
             {
