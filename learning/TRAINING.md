@@ -117,6 +117,25 @@ Export a chosen checkpoint to a new local ONNX path using
 `.venv/bin/python -m uc2_learning.export.scratch_policy CHECKPOINT runs/adversarial/policy.onnx`.
 Unit tests and synthetic checks make no safety or driving performance claims.
 
+### Adversarial PPO on non-yielding carts
+
+[NEURAL_PPO.md](NEURAL_PPO.md) holds the decision rule, fixed before training. `neural_ppo.py` trains every weight of the network from the taught policy. Lidar tracks of the carts enter through zero-initialized weights. Each loop searches for cart scenes the current network fails, runs 393,216 PPO steps on those scenes plus ordinary ones, and penalizes drift from the taught actions on static scenes. The actor and critic gradients are clipped apart. A single clip reduced the actor's gradient to about 0.2% of its size, so the drift penalty would have outweighed it.
+
+```bash
+python -m uc2_learning.rl.neural_ppo --seed 11 --out runs/adversarial/neural-v2/seed-11   # also 22 and 33
+python -m uc2_learning.rl.neural_exam runs/adversarial/neural-v2 --release                # applies the rule once
+```
+
+**No model passed, and the final exam is still sealed.** Failures on the selection suite, 150 cart and 150 static scenes. The taught policy fails 89 and 10.
+
+| Seed | Loop 1 | Loop 2 | Loop 3 |
+|---|---|---|---|
+| 11 | 90 / 8 | 83 / 9 | 83 / 10 |
+| 22 | 85 / 10 | 85 / 9 | 89 / 9 |
+| 33 | 93 / 10 | 89 / 8 | 91 / 10 |
+
+Seed 11, loop 2 ranked first. On 300 fresh scenes it failed 90 cart scenes against 87 for the taught policy (8 fixed, 11 newly failed, p = 0.65) and 7 static scenes against 8. The gain on the selection suite did not repeat. Static skills held, including the narrow bays. ONNX export and the live node do not support the track inputs.
+
 ## Start a fresh job on Kaggle
 
 Run from the repository root. The launcher submits a private job and downloads verified

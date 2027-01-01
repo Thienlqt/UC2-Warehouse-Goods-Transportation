@@ -125,7 +125,11 @@ def stored_case(attacks, rng):
 
 
 def run_attack(model, attack, split="train", *, trace=False, driver=None):
-    env = MixedWarehouse(model.pilot["mode"], 0, reward_version=model.pilot["reward_version"])
+    base_env = MixedWarehouse(model.pilot["mode"], 0, reward_version=model.pilot["reward_version"])
+    env = base_env
+    if model.pilot.get("observation_version") == "scratch-lidar-tracks-1":
+        from uc2_learning.rl.track_encoder import TrackObsWrapper
+        env = TrackObsWrapper(base_env)
     obs, _ = env.reset(options={"case": build(attack, split)})
     record = Trace(env.unwrapped)
     terminated = truncated = False
@@ -134,17 +138,17 @@ def run_attack(model, attack, split="train", *, trace=False, driver=None):
         if driver is not None:
             sim = env.unwrapped
             action = driver.act(action, sim.get_robot_pose(), sim.get_goal_pose(),
-                                env._predictive_planner._prev_tracks, sim._elapsed_s)
+                                base_env._predictive_planner._prev_tracks, sim._elapsed_s)
         obs, reward, terminated, truncated, info = env.step(action)
         if driver is not None:
             driver.reward(reward)
         record.record(env.unwrapped, info)
     row = dict(attack=attack, split=split, family=attack["family"],
-               label=label(attack["family"], env.layout), reason=info["terminal_reason"],
+               label=label(attack["family"], base_env.layout), reason=info["terminal_reason"],
                failed=info["terminal_reason"] != "goal_reached", elapsed_s=info["elapsed_s"],
                minimum_clearance_m=float(record.minimum_clearance), closest_m=float(record.closest))
     if trace:
-        row.update(path=record.path, goal=env.layout["goal"], boxes=env.layout["boxes"],
+        row.update(path=record.path, goal=base_env.layout["goal"], boxes=base_env.layout["boxes"],
                    movers=env.unwrapped._movers)
     env.close()
     return row
