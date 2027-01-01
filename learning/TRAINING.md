@@ -39,8 +39,6 @@ Run from `learning/`, locally. Set `OMP_NUM_THREADS=1`.
 .venv/bin/python -m uc2_learning.rl.teach --checkpoint models/pred_astar_ppo.zip --out runs/adversarial/taught.zip
 # Train it (or --resume JOB; without --start, the committed policy) with resets drawn from the failures.
 python3 train.py train --adversarial runs/adversarial/attacks-round1/rows.jsonl --start runs/adversarial/taught.zip --attack-fraction 0.5 --parallel-envs --steps 2000000 --seconds 7200
-# Frozen held-out exam (test split): run it on the old and the new checkpoint and compare.
-.venv/bin/python -m uc2_learning.rl.attack exam --checkpoint runs/ppo/JOB/best.zip --out runs/adversarial/exam-JOB
 ```
 
 Attacks should be searched on the checkpoint you train. An adversarial run takes the loaded
@@ -49,6 +47,75 @@ only the critic for the first 5 updates. It scores the starting checkpoint on 24
 validation cases, again about every 100k steps (`hard_validation` in `progress.jsonl`), and
 keeps the starting one as `best.zip` until a later one does better. Its checkpoints can only
 be resumed for training with `--adversarial`.
+
+The older 640-scene `uc2_learning.rl.attack exam` command remains in the module for history only.
+Do not use that old exam to select checkpoints or claim progress.
+
+### Static aisle imitation lesson and paired evaluation
+
+Run from `learning/` with `OMP_NUM_THREADS=1` and a trusted local vector V13 checkpoint at
+`runs/adversarial/taught.zip`. Every output directory must be a fresh path strictly inside
+`learning/runs/`. The block below stops after `select`.
+
+```bash
+(
+  set -e
+  export OMP_NUM_THREADS=1
+  BASE=runs/adversarial/taught.zip
+  run_select() {
+    .venv/bin/python -m uc2_learning.rl.paired run select --checkpoint "$1" --out "runs/adversarial/select-$2" --workers 6
+  }
+  run_select "$BASE" base
+  for SEED in 11 22 33
+  do
+    SPEC="runs/adversarial/aisle-s${SEED}"
+    SW="runs/adversarial/switch-s${SEED}"
+    .venv/bin/python -m uc2_learning.rl.aisle --checkpoint "$BASE" --out "$SPEC" --seed "$SEED" --workers 6 --episodes 96 --steps 2400 --narrow-samples 128
+    run_select "$SPEC/student.zip" "aisle-s${SEED}"
+    .venv/bin/python -m uc2_learning.rl.paired compare runs/adversarial/select-base "runs/adversarial/select-aisle-s${SEED}"
+    # Optional inference-only switch sharing the same seed.
+    .venv/bin/python -m uc2_learning.rl.aisle_switch --checkpoint "$BASE" --specialist "$SPEC/student.zip" --out "$SW" --seed "$SEED" --workers 6 --episodes 96 --steps 1500
+    run_select "$SW/student.zip" "switch-s${SEED}"
+    .venv/bin/python -m uc2_learning.rl.paired compare runs/adversarial/select-base "runs/adversarial/select-switch-s${SEED}"
+  done
+)
+```
+
+The static aisle lesson runs two-pass actor-only imitation on train splits with Adam at 2e-4,
+smooth L1 loss with beta 0.1, 128 aisle rows from a 0.5 m route follower, and 384 retention rows
+from the seven non-aisle families using untouched source raw means. Setting `--narrow-samples 128`
+reserves 128 retention slots per step for cumulative `bay_narrow` observations and leaves 256 for
+all retention observations. `log_std` and critic weights stay frozen.
+
+The optional switch keeps both actors frozen and trains only a `72-64-32-1` ReLU binary gate on
+the newest 72 lidar ranges (`1 - obs[:, -1, :72]`). It selects the specialist when the gate logit
+exceeds `log(19)`, matching an uncalibrated sigmoid score above 0.95. It uses no scene label at
+prediction, supports deterministic inference only, and cannot resume PPO training.
+
+The paired suites `select`, `confirm`, `recheck`, and `final` contain 300, 300, 300, and 1500
+scenes with disjoint base seed ranges and pinned manifest fingerprints. Each suite allocates half
+to static families (`open`, `box`, `aisle`, `bay`, `racks`) with neutral knobs and half to cart
+families (`crossing`, `aisle_traffic`, `warehouse`). Within each cart family, half stay neutral
+and half use effective attack knobs whose built layout differs from the same-seed neutral build.
+`confirm` and `recheck` are two independent validation sets reserved for different experiments,
+such as the shared actor and the frozen switch. Never reselect from either suite. A failed
+candidate never retries on the other suite. An independent intervention may use its own fresh
+suite. `fair()` first checks starting mover clearance above 0.30 m, then returns true immediately
+for `"traffic"` layouts. For scripted movers it runs a 0.1 m grid expansion every 0.3 s that
+ignores robot turning and grows reach on both axes per step, making reachability an approximation.
+
+`paired compare` checks complete frozen manifests, exact case metadata, and one checkpoint hash
+per directory. It prints Wilson 95% failure intervals, exact two-sided paired McNemar p-values via
+`math.comb`, and `net_gain` equal to baseline failures minus candidate failures. A positive
+`net_gain` means the candidate failed fewer times. After freezing one final candidate, run
+`paired run final` with `--release` for both baseline and candidate into fresh directories, then
+run `paired compare`. The command writes a single-use reservation keyed by file SHA-256 in
+`runs/adversarial/final_registry.json` before scoring and keeps that reservation even on
+interruption. Never tune on `final`.
+
+Export a chosen checkpoint to a new local ONNX path using
+`.venv/bin/python -m uc2_learning.export.scratch_policy CHECKPOINT runs/adversarial/policy.onnx`.
+Unit tests and synthetic checks make no safety or driving performance claims.
 
 ## Start a fresh job on Kaggle
 
