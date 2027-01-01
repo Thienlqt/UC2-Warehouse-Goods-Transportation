@@ -103,6 +103,13 @@ def main():
                         help="Resume scratch V8 with two-cart training crossings as the only change")
     parser.add_argument("--global-planner", action="store_true",
                         help="Train scratch PPO local controller following A* 2 m lookahead waypoints")
+    parser.add_argument("--adversarial", type=Path, metavar="ROWS.jsonl",
+                        help="Mix the failed attacks from uc2_learning.rl.attack into local training. "
+                             "Resumes --resume JOB, or the committed pred_astar_ppo.zip")
+    parser.add_argument("--start", type=Path, metavar="ZIP",
+                        help="Checkpoint --adversarial starts from without --resume (default: the committed model)")
+    parser.add_argument("--attack-fraction", type=float,
+                        help="Share of training resets drawn from the attacks (default 0.3)")
     parser.add_argument("--checkpoint", choices=("latest", "best", *PRACTICE_CHECKPOINTS), default="latest")
     parser.add_argument("--reward-version", type=int, choices=[2,3])
     parser.add_argument("--recipe", choices=["scratch", "legacy", "assisted"],
@@ -133,6 +140,15 @@ def main():
         parser.error("--fine-tune applies to training only")
     if a.two_cart_only and (a.command != "train" or not a.resume):
         parser.error("--two-cart-only requires train --resume from a V8 checkpoint")
+    if a.adversarial and (a.command != "train" or a.host != "local" or a.dry_run or a.fine_tune
+                          or a.two_cart_only):
+        parser.error("--adversarial applies to local train only (the rows file is not uploaded to Kaggle)")
+    if a.start and (not a.adversarial or a.resume or not a.start.is_file()):
+        parser.error("--start takes an existing checkpoint, with --adversarial and without --resume")
+    if a.adversarial and not a.adversarial.is_file():
+        parser.error(f"No attack rows at {a.adversarial}")
+    if a.attack_fraction is not None and (not a.adversarial or not 0 < a.attack_fraction < 1):
+        parser.error("--attack-fraction needs --adversarial and 0 < fraction < 1")
     if a.command == "export":
         if not a.job or a.host != "local" or a.resume or a.dry_run:
             parser.error("Use local export JOB [--checkpoint best] [--output FILE]")
@@ -189,6 +205,13 @@ def main():
     else:
         checkpoint, source, old = None, None, {}
         parent_id = a.resume or a.fine_tune
+        if a.adversarial and not parent_id:
+            checkpoint = a.start.resolve() if a.start else ROOT/"models/pred_astar_ppo.zip"
+            # Such a file has no job report; these are the settings stored in the committed policy.
+            prior = dict(recipe="scratch", reward_version=13, global_planner=True,
+                         arguments=dict(mode="vector", seed=11, workers=4, rollout=512),
+                         artifacts={checkpoint.name: hashlib.sha256(checkpoint.read_bytes()).hexdigest()})
+            old = prior["arguments"]
         if parent_id:
             parent = job_dir(parent_id)
             prior = verify(parent)
@@ -265,6 +288,9 @@ def main():
             args["fine_tune"] = True
         if a.two_cart_only:
             args["two_cart_only"] = True
+        if a.adversarial:
+            args.update(attacks=str(a.adversarial.resolve()),
+                        attack_fraction=a.attack_fraction or .3)
         if a.global_planner or (checkpoint and prior.get("global_planner")):
             if a.two_cart_only or (a.fine_tune and prior.get("reward_version") != 11):
                 parser.error("--global-planner cannot be combined with V8 --fine-tune or --two-cart-only")

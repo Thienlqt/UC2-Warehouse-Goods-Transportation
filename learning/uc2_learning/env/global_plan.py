@@ -55,7 +55,7 @@ def compute_astar_plan(occ_map, start_xy, goal_xy, inflation_radius=PLAN_INFLATI
     return safe_path
 
 
-def _weighted_astar(occ_map, start_xy, goal_xy, blocked, soft_cost, max_expansions=12000):
+def _weighted_astar(occ_map, start_xy, goal_xy, blocked, soft_cost):
     """8-connected A* over precomputed static `blocked` mask with additive `soft_cost` field."""
     sx, sy = occ_map.world_to_cell(start_xy[0], start_xy[1])
     gx, gy = occ_map.world_to_cell(goal_xy[0], goal_xy[1])
@@ -74,7 +74,6 @@ def _weighted_astar(occ_map, start_xy, goal_xy, blocked, soft_cost, max_expansio
     open_heap = [(math.hypot(sx - gx, sy - gy) * res, 0.0, sx, sy)]
     g_score = {(sx, sy): 0.0}
     came = {}
-    expansions = 0
 
     while open_heap:
         _, g, cx, cy = heapq.heappop(open_heap)
@@ -87,9 +86,6 @@ def _weighted_astar(occ_map, start_xy, goal_xy, blocked, soft_cost, max_expansio
             return [occ_map.cell_to_world(ix, iy) for ix, iy in cells]
         if g > g_score.get((cx, cy), float("inf")):
             continue
-        expansions += 1
-        if expansions > max_expansions:
-            return []
         for dx, dy, step_cost in nbrs:
             nx, ny = cx + dx, cy + dy
             if 0 <= nx < w and 0 <= ny < h and not blocked[ny, nx]:

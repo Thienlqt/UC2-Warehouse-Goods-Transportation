@@ -1,6 +1,7 @@
 """Guard-free PPO from random initialization on a fixed mixture of tasks."""
 from collections import Counter
 from functools import partial
+import json
 import math
 import random
 import resource
@@ -17,7 +18,7 @@ from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv
 from uc2_learning.env.geometry import DT_DECISION
 from uc2_learning.env.scratch_inputs import OBSERVATION_VERSION
 from uc2_learning.limits import VELOCITY_LIMITS
-from uc2_learning.rl import SCRATCH_REWARD_VERSION
+from uc2_learning.rl import SCRATCH_REWARD_VERSION, attack
 from uc2_learning.rl.diagnostics import Trace, write_traces
 from uc2_learning.rl.goal_encoder import GoalEncoder
 from uc2_learning.rl.mixed import (
@@ -33,12 +34,29 @@ from uc2_learning.rl.mixed import (
 )
 
 EVAL_INTERVAL = 32768
+# Checkpoint selection for adversarial runs: knob attacks on the validation split.
+HARD_PER_FAMILY, HARD_SEED, HARD_WORKERS, HARD_INTERVAL = 30, 4242, 4, 98304
+# Adversarial PPO: larger updates than the parent run, and the critic alone for the first few.
+ADVERSARIAL = dict(n_steps=2048, batch_size=512, n_epochs=5, learning_rate=1.5e-4, clip_range=.2, target_kl=.02)
+FREEZE_UPDATES = 5
 DIAGNOSTICS = ("std", "entropy_loss", "value_loss", "explained_variance",
                "approx_kl", "clip_fraction", "learning_rate")
 
 
-def worker(mode, seed, reward_version):
-    return Monitor(MixedWarehouse(mode, seed, reward_version=reward_version))
+def worker(mode, seed, reward_version, attacks=None, attack_fraction=0.):
+    return Monitor(MixedWarehouse(mode, seed, reward_version=reward_version,
+                                  attacks=attacks, attack_fraction=attack_fraction))
+
+
+def failed_attacks(path):
+    with open(path) as stream:
+        rows = [json.loads(line) for line in stream]
+    if any(row.get("split", "train") != "train" for row in rows):
+        raise ValueError("Train only on attacks from the train split; other rows are held out")
+    failed = [row["attack"] for row in rows if row["failed"]]
+    if not failed:
+        raise ValueError(f"No failed attacks in {path}")
+    return failed
 
 
 def evaluate(model, mode, split, folder, controller, save_traces):
@@ -106,6 +124,15 @@ def run(args, folder, checkpoint):
     two_cart_only = args.get("two_cart_only", False)
     fine_tune = args.get("fine_tune", False)
     predictive_ft = (fine_tune and saved_version == 11) or saved_version == 13
+    attacks, fraction = None, 0.
+    if args.get("attacks"):
+        if cmd != "train" or saved_version != 13 or fine_tune:
+            raise ValueError("Adversarial training needs train resuming a V13 checkpoint")
+        attacks, fraction = failed_attacks(args["attacks"]), args.get("attack_fraction", .3)
+        rollout = ADVERSARIAL["n_steps"]
+        args, batch_steps = dict(args, rollout=rollout), workers * rollout
+    elif cmd == "train" and getattr(model, "pilot", {}).get("adversarial"):
+        raise ValueError("This checkpoint comes from adversarial training; resume it with --adversarial ROWS.jsonl")
     global_planner = args.get("global_planner", False) or saved_version in (11, 13) or predictive_ft
     if two_cart_only and (cmd != "train" or saved_version != 8):
         raise ValueError("Two-cart-only training requires a scratch V8 checkpoint")
@@ -144,7 +171,8 @@ def run(args, folder, checkpoint):
             raise ValueError("Scratch checkpoint differs from the current training contract")
         probe = model.predict(model.probe_obs, deterministic=True)[0]
         np.testing.assert_allclose(probe, model.probe_action, atol=1e-5, rtol=1e-4)
-        if cmd == "train" and not fine_tune and (model.n_steps != rollout or len(model.streams) != workers):
+        if (cmd == "train" and not fine_tune
+                and ((not attacks and model.n_steps != rollout) or len(model.streams) != workers)):
             raise ValueError("Resume with the original workers and rollout")
     initial = model.num_timesteps if model else 0
     start = time.monotonic()
@@ -159,10 +187,10 @@ def run(args, folder, checkpoint):
             validation_seconds += metrics["seconds"]
         step = initial
     else:
-        factories = [partial(worker, mode, seed + i, reward_version) for i in range(workers)]
+        factories = [partial(worker, mode, seed + i, reward_version, attacks, fraction) for i in range(workers)]
         vec = SubprocVecEnv(factories, start_method="spawn") if parallel else DummyVecEnv(factories)
         try:
-            if model is None or fine_tune:
+            if model is None or fine_tune or attacks:
                 source = model
                 model = PPO(
                     "MultiInputPolicy" if mode == "full" else "MlpPolicy", vec, device=device,
@@ -177,9 +205,17 @@ def run(args, folder, checkpoint):
                     ent_coef=.001 if predictive_ft else (.003 if global_planner else .001),
                     policy_kwargs=dict(features_extractor_class=GoalEncoder, share_features_extractor=False,
                                        net_arch=dict(pi=[64, 64], vf=[64, 64]), log_std_init=-.5),
-                )
+                ) if not attacks else PPO(
+                    source.policy_class, vec, device=device, seed=seed, gamma=.997, gae_lambda=.97,
+                    use_sde=False, ent_coef=.001, policy_kwargs=source.policy_kwargs, **ADVERSARIAL)
                 model.pilot = dict(contract, best=None)
-                if fine_tune:
+                if attacks:
+                    model.policy.load_state_dict(source.policy.state_dict())
+                    model.num_timesteps = initial
+                    model.pilot = dict(source.pilot, best=None, adversarial=True)
+                    for i, stream in enumerate(source.streams):
+                        vec.env_method("restore_stream", stream, indices=i)
+                elif fine_tune:
                     if predictive_ft:
                         # V13 keeps V11's exact reward scale, so transfer BOTH actor and critic!
                         model.policy.load_state_dict(source.policy.state_dict())
@@ -219,7 +255,36 @@ def run(args, folder, checkpoint):
 
             model.policy.optimizer.register_step_post_hook(count_step)
             step = initial
+
+            def hard_validation():
+                nonlocal validation_seconds
+                began = time.monotonic()
+                rows = attack.survey(folder/"latest.zip", HARD_PER_FAMILY, HARD_SEED, HARD_WORKERS,
+                                     split="validation")
+                success = sum(not row["failed"] for row in rows) / len(rows)
+                contacts = sum(row["reason"] == "contact" for row in rows)
+                seconds = time.monotonic() - began
+                validation_seconds += seconds
+                event(folder, "hard_validation", step=step, success=success, contacts=contacts,
+                      cases=len(rows), seconds=seconds, families=attack.summarize(rows))
+                return [success, -contacts]
+
+            if attacks:
+                # The stored best is on another scale, so the starting policy is the one to beat.
+                save(model, vec, folder, False)
+                validation_seconds += evaluate(model, mode, "validation", folder, "ppo",
+                                               save_traces=False)["seconds"]
+                model.pilot["best"] = hard_validation()
+                save(model, vec, folder, True)
+            actor = [*model.policy.pi_features_extractor.parameters(),
+                     *model.policy.mlp_extractor.policy_net.parameters(),
+                     *model.policy.action_net.parameters(), model.policy.log_std] if attacks else []
+            interval = HARD_INTERVAL if attacks else EVAL_INTERVAL
+            updates = 0
             while step < target:
+                for parameter in actor:
+                    parameter.requires_grad_(updates >= FREEZE_UPDATES)
+                updates += 1
                 callback.samples = []
                 model.learn(batch_steps, callback=callback, reset_num_timesteps=False)
                 previous, step = step, model.num_timesteps
@@ -231,9 +296,9 @@ def run(args, folder, checkpoint):
                       angular_speed=float(data[:, 3].mean()), goal_error=float(data[:, 4].mean()),
                       saturation=data[:, 5:].mean(axis=0).tolist())
                 finished = step >= target or time.monotonic() - start >= args["seconds"]
-                due = step // EVAL_INTERVAL > previous // EVAL_INTERVAL
+                due = step // interval > previous // interval
                 if cmd == "train" and (due or finished):
-                    if due:
+                    if due or attacks:
                         save(model, vec, folder, False)
                     validation = evaluate(model, mode, "validation", folder, "ppo", save_traces=finished)
                     validation_seconds += validation["seconds"]
@@ -241,6 +306,8 @@ def run(args, folder, checkpoint):
                     rank = [validation["success"], -validation["contacts"],
                             -(validation["mean_arrival_s"] or 0.), validation["entered"],
                             -validation["median_closest_m"]]
+                    if attacks:
+                        rank = hard_validation()
                     best = model.pilot["best"] is None or rank > model.pilot["best"]
                     if best:
                         model.pilot["best"] = rank

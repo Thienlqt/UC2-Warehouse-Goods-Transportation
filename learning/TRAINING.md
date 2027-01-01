@@ -26,6 +26,30 @@ on validation, then compare on the same 18 previously evaluated test layouts.
 python3 learning/train.py train --host kaggle --fine-tune uc2-ppo-0a954f8bbefb --checkpoint best --device cpu --parallel-envs --steps 98304
 ```
 
+## Adversarial fine-tuning
+
+Run from `learning/`, locally. Set `OMP_NUM_THREADS=1`.
+
+```bash
+# Failure rate per layout family on random fair scenarios (add --neutral for plain layouts).
+.venv/bin/python -m uc2_learning.rl.attack survey --checkpoint models/pred_astar_ppo.zip --out runs/adversarial/survey
+# Hunt for failures on the train split; rows.jsonl is the input to training.
+.venv/bin/python -m uc2_learning.rl.attack search --checkpoint models/pred_astar_ppo.zip --out runs/adversarial/attacks-round1 --budget 1200 --seed 7
+# Teach the narrow-bay escape (PPO's exploration never finds it); writes a new checkpoint.
+.venv/bin/python -m uc2_learning.rl.teach --checkpoint models/pred_astar_ppo.zip --out runs/adversarial/taught.zip
+# Train it (or --resume JOB; without --start, the committed policy) with resets drawn from the failures.
+python3 train.py train --adversarial runs/adversarial/attacks-round1/rows.jsonl --start runs/adversarial/taught.zip --attack-fraction 0.5 --parallel-envs --steps 2000000 --seconds 7200
+# Frozen held-out exam (test split): run it on the old and the new checkpoint and compare.
+.venv/bin/python -m uc2_learning.rl.attack exam --checkpoint runs/ppo/JOB/best.zip --out runs/adversarial/exam-JOB
+```
+
+Attacks should be searched on the checkpoint you train. An adversarial run takes the loaded
+weights into a fresh PPO (4 workers of 2048 steps, batch 512, learning rate 1.5e-4) and trains
+only the critic for the first 5 updates. It scores the starting checkpoint on 240 attacked
+validation cases, again about every 100k steps (`hard_validation` in `progress.jsonl`), and
+keeps the starting one as `best.zip` until a later one does better. Its checkpoints can only
+be resumed for training with `--adversarial`.
+
 ## Start a fresh job on Kaggle
 
 Run from the repository root. The launcher submits a private job and downloads verified

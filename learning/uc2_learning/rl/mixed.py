@@ -232,7 +232,8 @@ def fixed_suite(split, *, include_warehouse=False, predictive_ft=False):
 class MixedWarehouse(gym.Wrapper):
     """A reset draws a fresh layout from the same mixture at every training step."""
 
-    def __init__(self, mode, seed, fixed=None, *, reward_version=SCRATCH_REWARD_VERSION):
+    def __init__(self, mode, seed, fixed=None, *, reward_version=SCRATCH_REWARD_VERSION,
+                 attacks=None, attack_fraction=0.0):
         if reward_version not in (4, 5, 6, 7, 8, 9, 10, 11, 13):
             raise ValueError(f"Unsupported scratch reward V{reward_version}")
         reward = RewardConfig(arrival=30., contact=-30., progress_per_m=2., alignment_per_rad=1.2,
@@ -270,6 +271,7 @@ class MixedWarehouse(gym.Wrapper):
         ))
         self.stream = np.random.default_rng(seed)
         self.fixed = fixed
+        self.attacks, self.attack_fraction = attacks, attack_fraction
         self.reward_version = reward_version
         self.global_planner = reward_version in (11, 13)
         self.predictive_ft = reward_version == 13
@@ -324,12 +326,24 @@ class MixedWarehouse(gym.Wrapper):
         return stacked
 
     def reset(self, *, seed=None, options=None):
-        split, family, layout_seed = self.fixed or ("train", None, int(self.stream.integers(2**32)))
-        self.family, scene_seed, self.layout, motor, noise = case(
-            split, layout_seed, family, docking_starts=self.docking_starts,
-            opposing_crossings=self.opposing_crossings,
-            include_warehouse=self.global_planner,
-            predictive_ft=self.predictive_ft)
+        record = (options or {}).get("case")  # a ready-made case() tuple
+        difficulty = layout_seed = None
+        if record is None and self.fixed is None and self.attacks and self.stream.random() < self.attack_fraction:
+            from uc2_learning.rl.attack import stored_case  # attack imports this module
+
+            found = stored_case(self.attacks, self.stream)
+            if found:
+                attack, record = found
+                difficulty, layout_seed = "attack_" + record[0], attack["seed"]
+        if record is None:
+            split, family, layout_seed = self.fixed or ("train", None, int(self.stream.integers(2**32)))
+            record = case(
+                split, layout_seed, family, docking_starts=self.docking_starts,
+                opposing_crossings=self.opposing_crossings,
+                include_warehouse=self.global_planner,
+                predictive_ft=self.predictive_ft)
+        self.family, scene_seed, self.layout, motor, noise = record
+        self.family = difficulty or self.family
         self.env.motor_response = motor
         self.env.scan_noise = noise
         self.start_distance = math.dist(self.layout["start"][:2], self.layout["goal"][:2])
