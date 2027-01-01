@@ -65,12 +65,11 @@ def mutate(attack, rng, scale=.25):
 
 
 def fair(layout):
-    """False when even a driver that knew every mover's future could not reach the goal in time."""
+    """Require a feasible drive for cart scenes. Keep the static layout connectivity check."""
+    if layout.get("movers") or "traffic" in layout:
+        from uc2_learning.rl.survival import witness
+        return bool(witness(layout, START_CLEARANCE_M))
     x, y, yaw = layout["start"]
-    if body_clearance(x, y, yaw, movers_at(layout, 0.)) <= START_CLEARANCE_M:
-        return False
-    if "traffic" in layout:  # those carts stop for the robot
-        return True
     xmin, ymin, xmax, ymax = scene_bounds(layout, pad=1.)
     # Cell centres line up with the start, or the few free cells of a tight bay can fall between them.
     left, below = math.floor((x - xmin) / CELL_M), math.floor((y - ymin) / CELL_M)
@@ -125,13 +124,20 @@ def stored_case(attacks, rng):
     return None
 
 
-def run_attack(model, attack, split="train", *, trace=False):
+def run_attack(model, attack, split="train", *, trace=False, driver=None):
     env = MixedWarehouse(model.pilot["mode"], 0, reward_version=model.pilot["reward_version"])
     obs, _ = env.reset(options={"case": build(attack, split)})
     record = Trace(env.unwrapped)
     terminated = truncated = False
     while not (terminated or truncated):
-        obs, _, terminated, truncated, info = env.step(model.predict(obs, deterministic=True)[0])
+        action = model.predict(obs, deterministic=True)[0]
+        if driver is not None:
+            sim = env.unwrapped
+            action = driver.act(action, sim.get_robot_pose(), sim.get_goal_pose(),
+                                env._predictive_planner._prev_tracks, sim._elapsed_s)
+        obs, reward, terminated, truncated, info = env.step(action)
+        if driver is not None:
+            driver.reward(reward)
         record.record(env.unwrapped, info)
     row = dict(attack=attack, split=split, family=attack["family"],
                label=label(attack["family"], env.layout), reason=info["terminal_reason"],
@@ -145,20 +151,28 @@ def run_attack(model, attack, split="train", *, trace=False):
 
 
 _model = None
+_control = None
 
 
 def _load(checkpoint):
-    global _model
+    global _model, _control
     import torch
     from stable_baselines3 import PPO
 
     torch.set_num_threads(1)
+    _control = None
+    if Path(checkpoint).suffix == ".json":
+        from uc2_learning.rl.cart_rl import PARENT, load_policy
+        _control = load_policy(checkpoint)
+        checkpoint = PARENT
     _model = PPO.load(checkpoint, device="cpu")
 
 
 def _episode(job):
     attack, split, trace = job
-    return run_attack(_model, attack, split, trace=trace)
+    from uc2_learning.rl.cart_policy import Driver
+    driver = Driver(_control) if _control is not None else None
+    return run_attack(_model, attack, split, trace=trace, driver=driver)
 
 
 def _pool(checkpoint, workers):

@@ -13,10 +13,10 @@ import numpy as np
 
 from uc2_learning.rl import attack
 
-PROTOCOL = "uc2_paired_v1"
+PROTOCOL = "uc2_non_yield_v2"
 LEARNING_ROOT = Path(__file__).resolve().parents[2]
 RUNS_ROOT = LEARNING_ROOT / "runs"
-REGISTRY_PATH = RUNS_ROOT / "adversarial" / "final_registry.json"
+REGISTRY_PATH = RUNS_ROOT / "adversarial" / "final_non_yield_v2.json"
 
 STATIC_FAMILIES = ("open", "box", "aisle", "bay", "racks")
 CART_FAMILIES = ("crossing", "aisle_traffic", "warehouse")
@@ -27,10 +27,10 @@ REQUIRED_ROW_FIELDS = frozenset(CASE_KEYS) | {
     "protocol", "suite", "split", "reason", "failed", "checkpoint_sha256", "manifest_fingerprint",
 }
 FROZEN_FINGERPRINTS = {
-    "select": "25a1edc3ad16d25548e2d43fcefdc22ea2f149854c5751952b5341c11d8b142f",
-    "confirm": "34e1c42ea8ea4ae70c4ef5c6f8b594f1818653e44fb9947568f3899ecfb01b8b",
-    "recheck": "398f32928965d59d35b0051dc365536dd640b96beaf40c80d53a79f14330c274",
-    "final": "08574a7540038fa972e63ef34836b2467de0655037af193355dfc98ac356ddde",
+    "select": "ee24e2330a3e322b8ef9cf2723ce039f796f74c7f869b14256c13d483e323a5c",
+    "confirm": "f42aebc47ab15e833b9186d20604e4e2eea8bb4036b210b9b2c2bc707957553c",
+    "recheck": "780c90fb43da00d25676f1523a1bc64264e001ab65ede36a306e2051e59e31c6",
+    "final": "434e3d8d25fc7917738285114dbe29b23716f7a41c2e828837e2e4f81ab75c45",
 }
 FORBIDDEN_BASE_SEEDS = frozenset(range(900, 930)) | {attack.EXAM_SEED, attack.EXAM_SEED + 1}
 MAX_DRAW_ATTEMPTS = 200
@@ -40,13 +40,13 @@ SIGN_NOTE = (
 )
 
 SUITES = {
-    "select": dict(suite="select", split="validation", seed=41731001, seed_range=(1_100_000_000, 1_199_999_999),
+    "select": dict(suite="select", split="validation", seed=51731001, seed_range=(1_100_000_000, 1_199_999_999),
                    static_per_family=30, cart_plain_per_family=25, cart_attack_per_family=25, total=300),
-    "confirm": dict(suite="confirm", split="validation", seed=41731002, seed_range=(1_200_000_000, 1_299_999_999),
+    "confirm": dict(suite="confirm", split="validation", seed=51731002, seed_range=(1_200_000_000, 1_299_999_999),
                     static_per_family=30, cart_plain_per_family=25, cart_attack_per_family=25, total=300),
-    "recheck": dict(suite="recheck", split="validation", seed=41731004, seed_range=(1_400_000_000, 1_499_999_999),
+    "recheck": dict(suite="recheck", split="validation", seed=51731004, seed_range=(1_400_000_000, 1_499_999_999),
                     static_per_family=30, cart_plain_per_family=25, cart_attack_per_family=25, total=300),
-    "final": dict(suite="final", split="test", seed=41731003, seed_range=(1_300_000_000, 1_399_999_999),
+    "final": dict(suite="final", split="test", seed=51731003, seed_range=(1_500_000_000, 1_599_999_999),
                   static_per_family=150, cart_plain_per_family=125, cart_attack_per_family=125, total=1500),
 }
 
@@ -155,6 +155,7 @@ def suite_manifest(suite_name, drawn=None):
     specs = [_case_spec(dict(item, family=item["attack"]["family"])) for item in drawn]
     payload = dict(
         protocol=PROTOCOL, suite=suite_name, split=cfg["split"], seed=cfg["seed"],
+        yield_to_robot=False, screening="cart-witness-v1",
         seed_range=list(cfg["seed_range"]),
         counts=dict(
             total=cfg["total"],
@@ -169,6 +170,13 @@ def suite_manifest(suite_name, drawn=None):
         cases=specs,
     )
     return dict(payload, fingerprint=_manifest_fingerprint(payload))
+
+
+def drop_counts(drawn):
+    rejected = sum(item.get("unfair_draws", 0) for item in drawn)
+    unchanged = sum(item.get("ineffective_draws", 0) for item in drawn)
+    return dict(kept=len(drawn), no_witness=rejected, unchanged=unchanged,
+                proposed=len(drawn) + rejected + unchanged)
 
 
 def _validate_out_dir(out):
@@ -276,7 +284,7 @@ def run_suite(suite_name, checkpoint, out, workers=6, *, release=False):
         protocol=PROTOCOL, suite=suite_name, split=cfg["split"], seed=cfg["seed"],
         checkpoint=str(ckpt_path), checkpoint_sha256=ckpt_sha,
         manifest_fingerprint=manifest["fingerprint"],
-        episodes=len(rows), failures=sum(r["failed"] for r in rows), seconds=seconds,
+        draws=drop_counts(drawn), episodes=len(rows), failures=sum(r["failed"] for r in rows), seconds=seconds,
         **_summarize_rows(rows),
     )
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")

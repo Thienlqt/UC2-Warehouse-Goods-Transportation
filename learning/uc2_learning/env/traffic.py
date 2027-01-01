@@ -64,6 +64,7 @@ class Traffic:
         patience=5.0,
         start_clearance=3.0,
         berth=0.3,
+        yield_to_robot=True,
     ):
         self.rng = random.Random(seed)
         self.speed, self.lane, self.gap, self.berth = speed, lane, gap, berth
@@ -73,6 +74,7 @@ class Traffic:
             stop_seconds,
             patience,
         )
+        self.yield_to_robot = bool(yield_to_robot)
         self.carts = []
         for _ in range(1000):
             if len(self.carts) == carts:
@@ -114,9 +116,9 @@ class Traffic:
         return (box[0], box[1] + dy * (box[3] + self.gap / 2), box[2], self.gap / 2)
 
     def free(self, cart, box, robot_xy, robot_radius):
-        return not touches_circle(box, robot_xy, robot_radius + self.berth) and not any(
-            overlap(box, self.box(c)) for c in self.carts if c is not cart
-        )
+        if self.yield_to_robot and touches_circle(box, robot_xy, robot_radius + self.berth):
+            return False
+        return not any(overlap(box, self.box(c)) for c in self.carts if c is not cart)
 
     def step(self, dt, robot_xy, robot_radius=0.25):
         for cart in self.carts:
@@ -225,7 +227,7 @@ SCENES = {
         movers=[(4.0, -1.2, 0.15, 0.15, 0.0, 0.5, 5.0, 2.4)],
         limit=100.0,
     ),
-    "busy": dict(goal=BUSY_GOAL, boxes=BUSY_BOXES, sampling_bounds=(-1, -5.5, 17, 5.5), traffic=dict(carts=10), limit=240.0),
+    "busy": dict(goal=BUSY_GOAL, boxes=BUSY_BOXES, sampling_bounds=(-1, -5.5, 17, 5.5), traffic=dict(carts=10, yield_to_robot=False), limit=240.0),
     # Full-control escape & detour scenes:
     "dead_end": dict(
         start=(0.0, 0.0, 0.0),

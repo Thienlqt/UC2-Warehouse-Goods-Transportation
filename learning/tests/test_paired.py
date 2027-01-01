@@ -81,10 +81,10 @@ def test_suite_configs_are_frozen_and_disjoint():
     assert paired.SUITES["recheck"]["split"] == "validation"
     assert paired.SUITES["final"]["split"] == "test"
     assert [paired.SUITES[s]["seed"] for s in ("select", "confirm", "recheck", "final")] == [
-        41731001,
-        41731002,
-        41731004,
-        41731003,
+        51731001,
+        51731002,
+        51731004,
+        51731003,
     ]
     assert [paired.SUITES[s]["total"] for s in ("select", "confirm", "recheck", "final")] == [
         300,
@@ -233,10 +233,10 @@ def test_draw_rejects_ineffective_and_unfair_proposals(monkeypatch):
 
 def test_frozen_fingerprint_pins_and_run_suite_refuses_mismatch(tmp_path, monkeypatch):
     assert paired.FROZEN_FINGERPRINTS == {
-        "select": "25a1edc3ad16d25548e2d43fcefdc22ea2f149854c5751952b5341c11d8b142f",
-        "confirm": "34e1c42ea8ea4ae70c4ef5c6f8b594f1818653e44fb9947568f3899ecfb01b8b",
-        "recheck": "398f32928965d59d35b0051dc365536dd640b96beaf40c80d53a79f14330c274",
-        "final": "08574a7540038fa972e63ef34836b2467de0655037af193355dfc98ac356ddde",
+        "select": "ee24e2330a3e322b8ef9cf2723ce039f796f74c7f869b14256c13d483e323a5c",
+        "confirm": "f42aebc47ab15e833b9186d20604e4e2eea8bb4036b210b9b2c2bc707957553c",
+        "recheck": "780c90fb43da00d25676f1523a1bc64264e001ab65ede36a306e2051e59e31c6",
+        "final": "434e3d8d25fc7917738285114dbe29b23716f7a41c2e828837e2e4f81ab75c45",
     }
 
     runs_root = tmp_path / "runs"

@@ -175,7 +175,7 @@ def case(split, seed, family=None, *, docking_starts=False, opposing_crossings=F
             goal=goal_pose,
             boxes=list(BUSY_BOXES),
             movers=[],
-            traffic=dict(carts=n_carts),
+            traffic=dict(carts=n_carts, yield_to_robot=False),
             limit=180.0,
         )
     else:
@@ -218,6 +218,8 @@ def case(split, seed, family=None, *, docking_starts=False, opposing_crossings=F
             yaw_error = mirror * (u(.26, .43) if draw < .15 else u(-.24, .24))
             layout["start"] = (x - distance*math.cos(bearing), y - distance*math.sin(bearing),
                                heading + yaw_error)
+    if predictive_ft and (layout["movers"] or "traffic" in layout):
+        layout.update(scene_seed=scene_seed, motor_response=motor)
     return family, scene_seed, layout, motor, noise
 
 
